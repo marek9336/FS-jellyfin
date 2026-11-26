@@ -8,6 +8,10 @@ rovnou do knihovny filmů a seriálů. Běží celý uvnitř Jellyfinu — žád
 - **Hledání** na Fastshare (bez diakritiky, Fastshare s ní skoro nic nenajde — plugin ji odstraní sám).
   U každého souboru ukáže, co z názvu vyčetl: film/díl, rok, řadu a díl, kvalitu, dabing a titulky, kodek.
 - **Zařazení do fronty** s možností opravit název, rok, řadu a díl, jak mají být v knihovně.
+- **↗ Fastshare** u každého souboru (hledání, archivy, Jiné verze, fronta): otevře stránku souboru na webu Fastshare
+  v nové záložce — komentáře, palce, náhledy; ověříš fake nebo jinou verzi dřív, než ji zařadíš. Odkaz je
+  `fastshare.cloud/ID/slug`, slug z názvu (bez diakritiky, malými, vše kromě písmen/číslic/tečky → `-`); špatný slug
+  web odmítne (HTTP 410), stejně jako smazaný soubor („Tento soubor již není dostupný“).
 - **Souběžné stahování** (1–8 souborů najednou), navazování po výpadku (HTTP Range), kontrola, že přišel
   opravdu soubor (Fastshare bez přihlášení vrací prázdnou odpověď).
 - **⛔ STOP** v hlavičce: okamžitě zastaví všechna stahování a jakékoli spojení na Fastshare (kontrola, hlídač, ruční

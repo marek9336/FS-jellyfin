@@ -602,6 +602,7 @@ public class FsController : ControllerBase
             episode = i.Episode,
             year = i.Year,
             fileName = i.FileName,
+            fileId = i.FileId,
             quality = i.Quality,
             language = i.Language,
             sizeBytes = i.SizeBytes,

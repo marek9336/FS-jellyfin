@@ -25,6 +25,8 @@
         #FsConfigPage .fs-row:hover { background:#262626; }
         #FsConfigPage .fs-main { flex:1; min-width:260px; }
         #FsConfigPage .fs-name { font-weight:600; word-break:break-word; }
+        #FsConfigPage .fs-ext { font-weight:normal; font-size:.8em; color:#52b54b; text-decoration:none; white-space:nowrap; margin-left:.4em; }
+        #FsConfigPage .fs-ext:hover { text-decoration:underline; }
         #FsConfigPage .fs-sub { font-size:.85em; opacity:.75; margin-top:.2em; word-break:break-word; }
         #FsConfigPage .fs-badge { display:inline-block; padding:.05em .45em; border-radius:3px; font-size:.78em; margin:.15em .3em 0 0; background:#333; }
         #FsConfigPage .fs-b-cz { background:#1e5e2c; }
@@ -415,6 +417,21 @@
             });
         }
 
+        // Stránka souboru na webu Fastshare (komentáře, palce, náhledy). Web chce ID + slug z názvu:
+        // bez diakritiky, malými, vše kromě písmen, číslic a tečky → „-" (ověřeno na 12 souborech;
+        // špatný slug = HTTP 410).
+        function fsPageUrl(id, name) {
+            var slug = String(name || '').normalize('NFD').replace(/[^\x00-\x7f]/g, '').toLowerCase()
+                .replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '');
+            return 'https://fastshare.cloud/' + encodeURIComponent(id) + '/' + slug;
+        }
+
+        function fsLink(id, name) {
+            if (!id) return '';
+            return ' <a class="fs-ext" href="' + esc(fsPageUrl(id, name)) + '" target="_blank" rel="noopener noreferrer"'
+                + ' title="Otevřít na Fastshare — komentáře, palce, náhledy" onclick="event.stopPropagation();">↗ Fastshare</a>';
+        }
+
         function fmtBytes(b) {
             if (!b || b <= 0) return '0 B';
             var u = ['B', 'kB', 'MB', 'GB', 'TB'], i = Math.min(4, Math.floor(Math.log(b) / Math.log(1024)));
@@ -630,7 +647,7 @@
                     : '🎬 ' + esc(f.title) + (f.year ? ' (' + f.year + ')' : '');
                 return '<div class="fs-row" data-id="' + esc(f.id) + '">'
                     + (f.thumbnail ? '<img class="fs-thumb" loading="lazy" src="' + esc(f.thumbnail) + '" alt="">' : '')
-                    + '<div class="fs-main"><div class="fs-name">' + esc(f.fileName) + '</div>'
+                    + '<div class="fs-main"><div class="fs-name">' + esc(f.fileName) + fsLink(f.id, f.fileName) + '</div>'
                     + '<div class="fs-sub">' + what + '</div><div>'
                     + (f.quality ? '<span class="fs-badge fs-b-q">' + esc(f.quality) + '</span>' : '')
                     + langBadges(f)
@@ -735,7 +752,7 @@
                 var missing = [];
                 for (var n = 1; n <= Math.max.apply(null, nums); n++) if (nums.indexOf(n) < 0) missing.push(n);
                 html += '<div class="fs-row fs-arch" data-key="' + esc(key) + '"><div class="fs-main">'
-                    + '<div class="fs-name">📦 ' + esc(f.fileName) + (parts.length > 1 ? ' <span style="opacity:.7;">+ ' + (parts.length - 1) + ' další části</span>' : '') + '</div>'
+                    + '<div class="fs-name">📦 ' + esc(f.fileName) + fsLink(f.id, f.fileName) + (parts.length > 1 ? ' <span style="opacity:.7;">+ ' + (parts.length - 1) + ' další části</span>' : '') + '</div>'
                     + '<div class="fs-sub">' + esc(f.title) + (f.packSeason ? ' · ' + f.packSeason + '. řada' : '') + '</div><div>'
                     + '<span class="fs-badge fs-b-q">📦 archiv · ' + parts.length + ' ' + (parts.length === 1 ? 'část' : (parts.length < 5 ? 'části' : 'částí')) + '</span>'
                     + langBadges(f)
@@ -984,7 +1001,7 @@
                         lastKey = key;
                     }
                 }
-                var sub = esc(i.fileName);
+                var sub = esc(i.fileName) + fsLink(i.fileId, i.fileName);
                 if (kind === 'queue' && i.status === 'Downloading') {
                     var pct = i.bytesTotal > 0 ? Math.floor(i.bytesDone * 100 / i.bytesTotal) : 0;
                     sub += ' · ⬇️ ' + pct + ' % · ' + fmtSpeed(i.speedBps)
@@ -1301,7 +1318,7 @@
                             var i = base.indexOf(a);
                             var lenBad = a.lengthDiffMin != null && Math.abs(a.lengthDiffMin) > 5;
                             return '<div class="fs-sub" style="opacity:1; display:flex; gap:.5em; align-items:center; justify-content:space-between; flex-wrap:wrap; border-top:1px solid #222; padding-top:.3em;">'
-                                + '<span>' + (a.current ? '⭐ ' : '') + esc(a.fileName) + '<br>'
+                                + '<span>' + (a.current ? '⭐ ' : '') + esc(a.fileName) + fsLink(a.fileId, a.fileName) + '<br>'
                                 + '<span class="fs-badge fs-b-q">' + esc(a.quality || '?') + '</span>'
                                 + (a.language ? '<span class="fs-badge fs-b-cz">' + esc(a.language) + '</span>' : '')
                                 + '<span class="fs-badge"' + (a.smaller ? ' style="background:#1b5e20;"' : '') + '>' + fmtBytes(a.sizeBytes) + (a.smaller ? ' ↓ menší' : '') + '</span>'
