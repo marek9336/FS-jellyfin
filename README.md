@@ -138,10 +138,9 @@ detail ukáže popis, herce a jak film najít v Jellyfinu v televizi. Volby si s
 - Adresa `…/Plugins/Fastshare/Katalog`, data `…/Katalog/Data` (seznam se drží 10 min v paměti). Plakáty bere
   přímo z Jellyfinu (`/Items/ID/Images/Primary`).
 - Verze jednoho filmu (stejné TMDb) jsou jedna karta. Jazyk ze stop, u starších souborů bez jazyka z názvu souboru.
-- Vlastní doména (`filmoteka.mb-it.cz`): NPM host na Jellyfin se stejným seznamem přístupů a v Advanced jen
-  `rewrite ^/$ /Plugins/Fastshare/Katalog last;` — na úrovni serveru, ne `location`: NPM dává seznam přístupů jen
-  do výchozí `location /`, vlastní `location` by ho obešla. Tlačítko „Otevřít v Jellyfinu“ vede na adresu
-  z nastavení (jinak na stejnou doménu).
+- Tatáž stránka běží i samostatně jako **filmotéka** (https://filmoteka.mb-it.cz, app na TrueNASu mimo Jellyfin,
+  data z Jellyfin API): stránka pozná, že není pod `/Plugins/Fastshare/Katalog`, a bere `data.json` a `plakat/ID`
+  od svého serveru. Nasazení a server jsou mimo toto repo (Markova infrastruktura).
 
 ## Vývoj
 

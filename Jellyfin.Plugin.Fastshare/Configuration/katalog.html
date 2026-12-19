@@ -131,10 +131,12 @@
 (function () {
   'use strict';
   // Stránka běží na …/Plugins/Fastshare/Katalog; vše ostatní (data, plakáty, Jellyfin) je od kořene serveru.
-  // Na vlastní doméně (filmoteka.mb-it.cz) je stránka přímo v kořeni → base = ''.
+  // Dvě podoby: v pluginu (…/Plugins/Fastshare/Katalog, data i plakáty od Jellyfinu) a samostatná filmotéka
+  // (filmoteka.mb-it.cz: data.json a plakat/ID od vlastního malého serveru).
   var m = location.pathname.match(/^(.*?)\/Plugins\/Fastshare\/Katalog/i);
   var base = m ? m[1] : '';
   var jfUrl = base;
+  var dataUrl = m ? base + '/Plugins/Fastshare/Katalog/Data' : 'data.json';
   var films = [], view = [], selGenres = new Set();
   var $ = function (id) { return document.getElementById(id); };
   var coll = new Intl.Collator('cs', { sensitivity: 'base' });
@@ -145,7 +147,10 @@
     });
   }
   function fold(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
-  function poster(id, h) { return base + '/Items/' + encodeURIComponent(id) + '/Images/Primary?fillHeight=' + h + '&quality=85'; }
+  function poster(id, h) {
+    return m ? base + '/Items/' + encodeURIComponent(id) + '/Images/Primary?fillHeight=' + h + '&quality=85'
+             : 'plakat/' + encodeURIComponent(id) + '?h=' + h;
+  }
   function hrs(m) { if (!m) return ''; var h = Math.floor(m / 60), r = m % 60; return h ? h + ' h' + (r ? ' ' + r + ' min' : '') : r + ' min'; }
   function hasCz(f) { return f.audio.indexOf('CZ') >= 0; }
   function hasCzSub(f) { return hasCz(f) || f.subs.indexOf('CZ') >= 0; }
@@ -272,7 +277,7 @@
   $('dlg').addEventListener('click', function (e) { if (e.target === $('dlg')) $('dlg').close(); });
 
   load();
-  fetch(base + '/Plugins/Fastshare/Katalog/Data', { cache: 'no-store' })
+  fetch(dataUrl, { cache: 'no-store' })
     .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function (d) {
       films = d.films.map(function (f) {
