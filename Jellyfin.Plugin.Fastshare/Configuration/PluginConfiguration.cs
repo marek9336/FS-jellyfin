@@ -111,6 +111,12 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public bool TriggerLibraryScan { get; set; } = true;
 
+    /// <summary>Veřejný katalog filmů (/Plugins/Fastshare/Katalog) — bez přihlášení, přístup hlídá NPM jako u Jellyfinu.</summary>
+    public bool CatalogEnabled { get; set; }
+
+    /// <summary>Kam vede „Otevřít v Jellyfinu" z katalogu (katalog na vlastní doméně). Prázdné = stejná adresa jako katalog.</summary>
+    public string CatalogJellyfinUrl { get; set; } = string.Empty;
+
     // ── Časová okna (stejný zápis jako v pluginu Stream Cinema) ───
     /// <summary>Stahovat jen v okně (0–23). From == To = okno vypnuté (celý den).</summary>
     public int WindowFromHour { get; set; }

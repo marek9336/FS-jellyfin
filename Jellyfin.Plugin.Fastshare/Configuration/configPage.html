@@ -264,6 +264,9 @@
                         <div class="inputContainer"><input is="emby-input" type="number" id="cfgMinFreeSpaceGb" label="Min. volné místo (GB)" min="0" /></div>
                     </div>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="cfgTriggerLibraryScan" /><span>Po stažení spustit sken knihovny</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="cfgCatalogEnabled" /><span>🎬 Katalog filmů pro rodinu (bez přihlášení)</span></label>
+                    <div class="fieldDescription">Stránka <a id="fsCatalogLink" href="../Plugins/Fastshare/Katalog" target="_blank" rel="noopener">/Plugins/Fastshare/Katalog</a> — seznam filmů s hledáním, filtry a řazením. Přehrává se dál v Jellyfinu. Vidí ji každý, kdo se dostane na Jellyfin (seznam přístupů v NPM).</div>
+                    <div class="inputContainer"><input is="emby-input" type="text" id="cfgCatalogJellyfinUrl" label="Adresa Jellyfinu pro tlačítko „Otevřít v Jellyfinu“ (např. https://jellyfin.mb-it.cz; prázdné = stejná jako katalog)" /></div>
 
                     <h2>Stahování</h2>
                     <div class="fs-grid">
@@ -2260,12 +2263,12 @@
         el('fsMusFind').addEventListener('input', function () { musLimit = 40; renderMusic(); });
 
         // ── Nastavení ────────────────────────────────────────────
-        var cfgText = ['FastshareUsername', 'FastsharePassword', 'MoviesPath', 'SeriesPath', 'WindowExtraRanges', 'SearchHours', 'SuggestTargetQuality',
+        var cfgText = ['FastshareUsername', 'CatalogJellyfinUrl', 'FastsharePassword', 'MoviesPath', 'SeriesPath', 'WindowExtraRanges', 'SearchHours', 'SuggestTargetQuality',
             'PreferredLang1', 'PreferredLang2', 'PreferredLang3', 'CodecPreference', 'UnknownLangAs', 'MaxQuality', 'HdrMode', 'DvMode'];
         var cfgNum = ['MinFreeSpaceGb', 'MaxParallelDownloads', 'SpeedLimitMbps', 'PauseBetweenSeconds', 'DailyCapGb', 'RetryAttempts',
             'DuplicateSizeTolerancePercent', 'WindowFromHour', 'WindowToHour', 'MaxMovieSizeGb', 'MaxEpisodeSizeGb', 'MaxBitrateMbps', 'MinMovieSizeMb', 'MinEpisodeSizeMb', 'SmallerMinSavingsPercent',
             'WatchDefaultIntervalDays', 'WatchSearchPages', 'SuggestIntervalDays', 'SuggestRecheckDays', 'AutoSearchesPerHour', 'MusicMinBitrateKbps'];
-        var cfgBool = ['ShowAdult', 'TriggerLibraryScan', 'UseWeeklyWindow', 'StopAtWindowEnd', 'PreferSubsWhenForeign', 'SkipWithoutPreferredLang', 'PreferSmallerFiles', 'SearchSmallerVersions', 'AutoDownloadSmaller', 'AutoReplaceSmaller'];
+        var cfgBool = ['ShowAdult', 'TriggerLibraryScan', 'CatalogEnabled', 'UseWeeklyWindow', 'StopAtWindowEnd', 'PreferSubsWhenForeign', 'SkipWithoutPreferredLang', 'PreferSmallerFiles', 'SearchSmallerVersions', 'AutoDownloadSmaller', 'AutoReplaceSmaller'];
 
         function renderWeek(spec) {
             var days = {};

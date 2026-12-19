@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filmy</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --text: #1d1d1f; --muted: #5f6368; --line: #dedbd4;
+    --accent: #1a5fb4; --accent-soft: #e3ecf8; --chip: #eceae4; --ok: #2e7d32;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16171a; --card: #22242a; --text: #eceef1; --muted: #a4a8b0; --line: #353840;
+            --accent: #7fb0f0; --accent-soft: #233651; --chip: #2d3038; --ok: #7bc47f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: .8rem 1rem .6rem; }
+  /* Na telefonu by přilepená hlavička s filtry zakryla skoro celou obrazovku. */
+  @media (max-width: 700px), (max-height: 600px) { header { position: static; } }
+  h1 { margin: 0 0 .5rem; font-size: 1.5rem; font-weight: 700; }
+  h1 small { font-size: .95rem; font-weight: 400; color: var(--muted); margin-left: .5rem; }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  input[type=search], select, input[type=number] {
+    font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .55rem .7rem;
+  }
+  input[type=search] { flex: 1 1 260px; font-size: 1.1rem; }
+  input[type=number] { width: 6.2rem; }
+  button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: .55rem .9rem; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  @media (prefers-color-scheme: dark) { button.primary { color: #0d1b2e; } }
+  details.filters { margin-top: .5rem; }
+  details.filters summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: .2rem 0; }
+  .fbox { display: grid; gap: .7rem; padding: .6rem 0 .2rem; }
+  .fbox label { display: inline-flex; gap: .4rem; align-items: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .chip { background: var(--chip); border: 1px solid transparent; border-radius: 999px; padding: .3rem .75rem; font-size: .95rem; }
+  .chip[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .status { color: var(--muted); font-size: .95rem; margin-top: .4rem; }
+  main { padding: 1rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 1rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; text-align: left; padding: 0; }
+  .card:hover, .card:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+  .poster { aspect-ratio: 2/3; width: 100%; object-fit: cover; background: var(--chip); display: block; }
+  .noposter { aspect-ratio: 2/3; display: flex; align-items: center; justify-content: center; padding: .5rem; text-align: center; color: var(--muted); background: var(--chip); font-weight: 600; }
+  .cbody { padding: .5rem .6rem .65rem; }
+  .ctitle { font-weight: 700; line-height: 1.25; }
+  .cmeta { color: var(--muted); font-size: .88rem; margin-top: .15rem; }
+  .tag { display: inline-block; font-size: .78rem; border-radius: 5px; padding: 0 .35rem; margin: .25rem .2rem 0 0; background: var(--chip); }
+  .tag.q { font-weight: 600; }
+  .tag.cz { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .empty { padding: 3rem 1rem; text-align: center; color: var(--muted); font-size: 1.1rem; }
+  dialog { border: none; border-radius: 14px; padding: 0; max-width: 760px; width: calc(100% - 2rem); background: var(--card); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.55); }
+  .dwrap { display: flex; gap: 1.1rem; padding: 1.1rem; }
+  .dwrap img { width: 200px; border-radius: 10px; align-self: flex-start; }
+  @media (max-width: 560px) { .dwrap { flex-direction: column; } .dwrap img { width: 150px; } }
+  .dwrap h2 { margin: 0 0 .2rem; font-size: 1.45rem; }
+  .dwrap p { margin: .6rem 0; }
+  .howto { background: var(--accent-soft); border-radius: 10px; padding: .7rem .8rem; margin-top: .8rem; }
+  .x { position: sticky; top: .5rem; float: right; margin: .5rem .5rem 0 0; z-index: 2; font-size: 1.2rem; line-height: 1; padding: .45rem .65rem; }
+  .dfoot { display: flex; gap: .5rem; justify-content: flex-end; padding: 0 1.1rem 1.1rem; flex-wrap: wrap; }
+  a.btn { text-decoration: none; display: inline-block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 Filmy <small id="count"></small></h1>
+  <div class="row">
+    <input type="search" id="q" placeholder="Hledat název, herce nebo režiséra…" autocomplete="off" aria-label="Hledat">
+    <select id="sort" aria-label="Řadit">
+      <option value="name">Podle názvu (A–Z)</option>
+      <option value="added">Nově přidané</option>
+      <option value="year-desc">Nejnovější filmy</option>
+      <option value="year-asc">Nejstarší filmy</option>
+      <option value="rating">Nejlépe hodnocené</option>
+      <option value="len-asc">Nejkratší</option>
+      <option value="len-desc">Nejdelší</option>
+    </select>
+    <button id="random" title="Vybere náhodný film z toho, co je právě vidět">🎲 Něco mi vyber</button>
+  </div>
+  <details class="filters" id="fdet">
+    <summary>Filtry <span id="factive"></span></summary>
+    <div class="fbox">
+      <div class="row">
+        <label><input type="checkbox" id="fCz"> jen česky mluvené (dabing)</label>
+        <label><input type="checkbox" id="fCzSub"> česky nebo s českými titulky</label>
+      </div>
+      <div class="row">
+        <label>Rok od <input type="number" id="fFrom" inputmode="numeric" min="1900" max="2100"></label>
+        <label>do <input type="number" id="fTo" inputmode="numeric" min="1900" max="2100"></label>
+        <label>Délka
+          <select id="fLen"><option value="">jakákoli</option><option value="90">do 1,5 h</option><option value="120">do 2 h</option><option value="150">do 2,5 h</option></select>
+        </label>
+        <label>Hodnocení
+          <select id="fRating"><option value="">jakékoli</option><option value="6">aspoň 6/10</option><option value="7">aspoň 7/10</option><option value="8">aspoň 8/10</option></select>
+        </label>
+        <label>Kvalita
+          <select id="fQ"><option value="">jakákoli</option><option value="1080p">aspoň Full HD</option><option value="4K">4K</option></select>
+        </label>
+      </div>
+      <div><div style="margin-bottom:.35rem;">Žánr (lze vybrat víc — film musí mít všechny):</div><div class="chips" id="genres"></div></div>
+      <div><button id="reset">Zrušit všechny filtry</button></div>
+    </div>
+  </details>
+  <div class="status" id="status">Načítám…</div>
+</header>
+<main><div class="grid" id="grid"></div></main>
+
+<dialog id="dlg" aria-labelledby="dTitle">
+  <button class="x" id="dX" aria-label="Zavřít">✕</button>
+  <div class="dwrap">
+    <img id="dImg" alt="">
+    <div>
+      <h2 id="dTitle"></h2>
+      <div class="cmeta" id="dMeta"></div>
+      <div id="dTags"></div>
+      <p id="dOverview"></p>
+      <div class="cmeta" id="dPeople"></div>
+      <div class="howto">📺 V televizi otevři <b>Jellyfin</b>, zvol <b>Hledat</b> a napiš <b id="dSearch"></b>.</div>
+    </div>
+  </div>
+  <div class="dfoot">
+    <a class="btn" id="dOpen" target="_blank" rel="noopener"><button class="primary" tabindex="-1">Otevřít v Jellyfinu</button></a>
+    <button id="dClose">Zavřít</button>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  'use strict';
+  // Stránka běží na …/Plugins/Fastshare/Katalog; vše ostatní (data, plakáty, Jellyfin) je od kořene serveru.
+  // Na vlastní doméně (filmoteka.mb-it.cz) je stránka přímo v kořeni → base = ''.
+  var m = location.pathname.match(/^(.*?)\/Plugins\/Fastshare\/Katalog/i);
+  var base = m ? m[1] : '';
+  var jfUrl = base;
+  var films = [], view = [], selGenres = new Set();
+  var $ = function (id) { return document.getElementById(id); };
+  var coll = new Intl.Collator('cs', { sensitivity: 'base' });
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fold(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function poster(id, h) { return base + '/Items/' + encodeURIComponent(id) + '/Images/Primary?fillHeight=' + h + '&quality=85'; }
+  function hrs(m) { if (!m) return ''; var h = Math.floor(m / 60), r = m % 60; return h ? h + ' h' + (r ? ' ' + r + ' min' : '') : r + ' min'; }
+  function hasCz(f) { return f.audio.indexOf('CZ') >= 0; }
+  function hasCzSub(f) { return hasCz(f) || f.subs.indexOf('CZ') >= 0; }
+  var QL = { 'SD': 1, '720p': 2, '1080p': 3, '4K': 4 };
+  var QNAME = { 'SD': 'SD', '720p': 'HD 720p', '1080p': 'Full HD', '4K': '4K' };
+
+  function num(id) { var v = parseInt($(id).value, 10); return isNaN(v) ? null : v; }
+
+  function apply() {
+    var terms = fold($('q').value).split(/\s+/).filter(Boolean);
+    var from = num('fFrom'), to = num('fTo'), len = num('fLen'), rat = num('fRating'), q = $('fQ').value;
+    var cz = $('fCz').checked, czs = $('fCzSub').checked;
+    view = films.filter(function (f) {
+      if (terms.length && !terms.every(function (t) { return f._s.indexOf(t) >= 0; })) return false;
+      if (cz && !hasCz(f)) return false;
+      if (czs && !hasCzSub(f)) return false;
+      if (from && !(f.year >= from)) return false;
+      if (to && !(f.year <= to)) return false;
+      if (len && !(f.minutes && f.minutes <= len)) return false;
+      if (rat && !(f.rating >= rat)) return false;
+      if (q && !((QL[f.quality] || 0) >= QL[q])) return false;
+      for (var g of selGenres) if (f.genres.indexOf(g) < 0) return false;
+      return true;
+    });
+    var s = $('sort').value;
+    var by = {
+      'name': function (a, b) { return coll.compare(a.name, b.name); },
+      'added': function (a, b) { return (b.added || '').localeCompare(a.added || ''); },
+      'year-desc': function (a, b) { return (b.year || 0) - (a.year || 0); },
+      'year-asc': function (a, b) { return (a.year || 9999) - (b.year || 9999); },
+      'rating': function (a, b) { return (b.rating || 0) - (a.rating || 0); },
+      'len-asc': function (a, b) { return (a.minutes || 9999) - (b.minutes || 9999); },
+      'len-desc': function (a, b) { return (b.minutes || 0) - (a.minutes || 0); }
+    }[s];
+    view.sort(function (a, b) { return by(a, b) || coll.compare(a.name, b.name); });
+    render();
+    var n = [cz, czs, from, to, len, rat, q].filter(Boolean).length + selGenres.size;
+    $('factive').textContent = n ? '(' + n + ' zapnuto)' : '';
+    save();
+  }
+
+  function render() {
+    $('status').textContent = view.length === films.length
+      ? 'Zobrazeno všech ' + films.length + ' filmů. Klepni na film pro podrobnosti.'
+      : 'Nalezeno ' + view.length + ' z ' + films.length + ' filmů.';
+    if (!view.length) { $('grid').innerHTML = '<div class="empty" style="grid-column:1/-1;">Nic neodpovídá. Zkus jiný název nebo zruš filtry.</div>'; return; }
+    $('grid').innerHTML = view.map(function (f, i) {
+      return '<button class="card" data-i="' + i + '">'
+        + (f.poster ? '<img class="poster" loading="lazy" src="' + poster(f.id, 360) + '" alt="">' : '<div class="noposter">' + esc(f.name) + '</div>')
+        + '<div class="cbody"><div class="ctitle">' + esc(f.name) + '</div>'
+        + '<div class="cmeta">' + [f.year, hrs(f.minutes), f.rating ? '★ ' + f.rating : ''].filter(Boolean).join(' · ') + '</div>'
+        + (hasCz(f) ? '<span class="tag cz">CZ dabing</span>' : (f.subs.indexOf('CZ') >= 0 ? '<span class="tag cz">CZ titulky</span>' : ''))
+        + (f.quality ? '<span class="tag q">' + QNAME[f.quality] + '</span>' : '')
+        + '</div></button>';
+    }).join('');
+  }
+
+  function open(f) {
+    $('dImg').src = f.poster ? poster(f.id, 600) : '';
+    $('dImg').style.display = f.poster ? '' : 'none';
+    $('dTitle').textContent = f.name;
+    $('dMeta').textContent = [f.original, f.year, hrs(f.minutes), f.rating ? '★ ' + f.rating + '/10' : '', f.age].filter(Boolean).join(' · ');
+    $('dTags').innerHTML = f.genres.map(function (g) { return '<span class="tag">' + esc(g) + '</span>'; }).join('')
+      + (f.audio.length ? '<span class="tag cz">zvuk: ' + esc(f.audio.join(', ')) + '</span>' : '')
+      + (f.subs.length ? '<span class="tag">titulky: ' + esc(f.subs.join(', ')) + '</span>' : '')
+      + (f.quality ? '<span class="tag q">' + QNAME[f.quality] + '</span>' : '');
+    $('dOverview').textContent = f.overview || 'Popis není k dispozici.';
+    $('dPeople').innerHTML = (f.directors.length ? '<b>Režie:</b> ' + esc(f.directors.join(', ')) + '<br>' : '')
+      + (f.actors.length ? '<b>Hrají:</b> ' + esc(f.actors.join(', ')) : '');
+    $('dSearch').textContent = '„' + f.name + '“';
+    $('dOpen').href = jfUrl + '/web/#/details?id=' + encodeURIComponent(f.id);
+    $('dlg').showModal();
+  }
+
+  function renderGenres() {
+    var count = {};
+    films.forEach(function (f) { f.genres.forEach(function (g) { count[g] = (count[g] || 0) + 1; }); });
+    $('genres').innerHTML = Object.keys(count).sort(coll.compare).map(function (g) {
+      return '<button class="chip" aria-pressed="' + selGenres.has(g) + '" data-g="' + esc(g) + '">' + esc(g) + ' <span style="opacity:.6">' + count[g] + '</span></button>';
+    }).join('');
+  }
+
+  // Poslední volby si stránka pamatuje v prohlížeči.
+  var KEY = 'fsKatalog1', ids = ['q', 'sort', 'fFrom', 'fTo', 'fLen', 'fRating', 'fQ'], checks = ['fCz', 'fCzSub'];
+  function save() {
+    try {
+      var st = { g: Array.from(selGenres) };
+      ids.forEach(function (id) { st[id] = $(id).value; });
+      checks.forEach(function (id) { st[id] = $(id).checked; });
+      localStorage.setItem(KEY, JSON.stringify(st));
+    } catch (e) { /* soukromý režim */ }
+  }
+  function load() {
+    try {
+      var st = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (!st) return;
+      ids.forEach(function (id) { if (st[id] != null) $(id).value = st[id]; });
+      checks.forEach(function (id) { $(id).checked = !!st[id]; });
+      (st.g || []).forEach(function (g) { selGenres.add(g); });
+    } catch (e) { /* nic */ }
+  }
+
+  var t;
+  $('q').addEventListener('input', function () { clearTimeout(t); t = setTimeout(apply, 150); });
+  ['sort', 'fFrom', 'fTo', 'fLen', 'fRating', 'fQ', 'fCz', 'fCzSub'].forEach(function (id) { $(id).addEventListener('change', apply); });
+  $('genres').addEventListener('click', function (e) {
+    var b = e.target.closest('.chip'); if (!b) return;
+    var g = b.getAttribute('data-g');
+    if (selGenres.has(g)) selGenres.delete(g); else selGenres.add(g);
+    b.setAttribute('aria-pressed', selGenres.has(g));
+    apply();
+  });
+  $('reset').addEventListener('click', function () {
+    ['fFrom', 'fTo', 'fLen', 'fRating', 'fQ'].forEach(function (id) { $(id).value = ''; });
+    checks.forEach(function (id) { $(id).checked = false; });
+    selGenres.clear(); renderGenres(); apply();
+  });
+  $('grid').addEventListener('click', function (e) {
+    var c = e.target.closest('.card'); if (c) open(view[+c.getAttribute('data-i')]);
+  });
+  $('random').addEventListener('click', function () { if (view.length) open(view[Math.floor(Math.random() * view.length)]); });
+  $('dClose').addEventListener('click', function () { $('dlg').close(); });
+  $('dX').addEventListener('click', function () { $('dlg').close(); });
+  $('dlg').addEventListener('click', function (e) { if (e.target === $('dlg')) $('dlg').close(); });
+
+  load();
+  fetch(base + '/Plugins/Fastshare/Katalog/Data', { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (d) {
+      films = d.films.map(function (f) {
+        f.genres = f.genres || []; f.audio = f.audio || []; f.subs = f.subs || [];
+        f.directors = f.directors || []; f.actors = f.actors || [];
+        f._s = fold([f.name, f.original, f.directors.join(' '), f.actors.join(' ')].join(' '));
+        return f;
+      });
+      if (d.jellyfinUrl) jfUrl = d.jellyfinUrl.replace(/\/+$/, '');
+      $('count').textContent = films.length + ' filmů';
+      renderGenres();
+      if (selGenres.size || checks.some(function (id) { return $(id).checked; })) $('fdet').open = true;
+      apply();
+    })
+    .catch(function (e) { $('status').textContent = 'Seznam filmů se nepodařilo načíst (' + e.message + '). Zkus stránku obnovit.'; });
+})();
+</script>
+</body>
+</html>

@@ -20,6 +20,7 @@
   <ItemGroup>
     <None Remove="Configuration\configPage.html" />
     <EmbeddedResource Include="Configuration\configPage.html" />
+    <EmbeddedResource Include="Configuration\katalog.html" />
   </ItemGroup>
 
   <ItemGroup>

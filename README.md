@@ -127,6 +127,22 @@ rovnou do knihovny filmů a seriálů. Běží celý uvnitř Jellyfinu — žád
 
 Heslo Jellyfin ukládá do konfigurace pluginu (`/config/plugins/configurations/`) jako čitelný text.
 
+## 🎬 Katalog filmů (filmoteka)
+
+Stránka bez přihlášení pro rodinu: všechny filmy z knihovny s plakáty, hledáním (název, originální název, herci,
+režie — bez ohledu na diakritiku), řazením (název, nově přidané, rok, hodnocení, délka) a filtry (CZ dabing,
+CZ titulky, rok, délka, hodnocení, kvalita, žánry). Na kartě je dabing a kvalita (4K / Full HD / HD 720p / SD),
+detail ukáže popis, herce a jak film najít v Jellyfinu v televizi. Volby si stránka pamatuje v prohlížeči.
+
+- Zapíná se v Nastavení → „🎬 Katalog filmů pro rodinu“ (výchozí vypnuto; vypnutý = 404).
+- Adresa `…/Plugins/Fastshare/Katalog`, data `…/Katalog/Data` (seznam se drží 10 min v paměti). Plakáty bere
+  přímo z Jellyfinu (`/Items/ID/Images/Primary`).
+- Verze jednoho filmu (stejné TMDb) jsou jedna karta. Jazyk ze stop, u starších souborů bez jazyka z názvu souboru.
+- Vlastní doména (`filmoteka.mb-it.cz`): NPM host na Jellyfin se stejným seznamem přístupů a v Advanced jen
+  `rewrite ^/$ /Plugins/Fastshare/Katalog last;` — na úrovni serveru, ne `location`: NPM dává seznam přístupů jen
+  do výchozí `location /`, vlastní `location` by ho obešla. Tlačítko „Otevřít v Jellyfinu“ vede na adresu
+  z nastavení (jinak na stejnou doménu).
+
 ## Vývoj
 
 ```bash
