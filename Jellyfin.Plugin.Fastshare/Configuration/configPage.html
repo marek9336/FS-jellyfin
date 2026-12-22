@@ -330,10 +330,11 @@
                             <option value="off">nikdy — vše ručně v Duplicitách</option><option value="SD">jen SD (480p a nižší)</option>
                             <option value="720p">do 720p</option><option value="1080p">do 1080p (Full HD)</option><option value="all">vždy (i stejná kvalita)</option></select></div>
                     </div>
-                    <div class="fieldDescription">🧹 Když je film v knihovně víckrát, horší verze do zvolené kvality se smaže sama při kontrole knihovny a nahrazená stará
-                        verze i po automatickém stažení úspornější. Smaže se jen verze horší než ta, co zůstává, se stejnou délkou (±5 min), sedící k filmu a bez ztráty jazyka
-                        (dabing i titulky musí mít i lepší verze). Neznámá kvalita (DVD složka) a vše ostatní zůstane v Duplicitách k ručnímu smazání.
-                        Co se smazalo, je u návrhu ve ✔ Vyřízených a v logu Jellyfinu („🧹“).</div>
+                    <div class="fieldDescription">🧹 Když je film v knihovně víckrát, kontrola knihovny (📂 Projít knihovnu, nebo sama po nastaveném počtu dní) smaže horší verzi
+                        do zvolené kvality. Jen když je jisté, že jde o tentýž film: název souboru odpovídá filmu, délka se liší nejvýš o 5 minut a lepší verze má zvuk
+                        v jazyce 1 a všechny jazyky té mazané. Cokoli nejistého (jiný název, neznámá délka, DVD složka) a díly seriálů zůstanou v Duplicitách k ručnímu smazání.
+                        „Vždy“ maže i stejnou kvalitu (zůstane vyšší rozlišení, pak datový tok) a po automatickém stažení úspornější verze hned i tu starou, včetně dílů seriálů.
+                        Co se smazalo, je u filmu ve ✔ Vyřízených a v logu Jellyfinu (🧹).</div>
                     <div class="fieldDescription">Úspornější verze = stejná třída kvality (SD / 720p / 1080p / 4K — přesné rozlišení nesedí vždy, 1920×800 je pořád
                         Full HD), stejná délka (±5 min), preferovaný jazyk, aspoň minimální velikost z „Preferovat menší soubor“ a úspora aspoň zadaná procenta.
                         Kvalitu obrazu z velikosti poznat nejde (HEVC bývá při polovině velikosti stejně dobré, ale příliš malý soubor je podezřelý), proto minimální velikost.
@@ -1464,7 +1465,8 @@
                     + '<button is="emby-button" type="button" class="raised fs-btn s-act" data-act="reject" title="Nechat, jak je">✋ Nechat</button>'
                     + '<button is="emby-button" type="button" class="raised fs-btn s-act" data-act="deleteMovie" title="Soubor do knihovny nepatří — smazat">🗑</button>';
             } else {
-                body = x.Versions.map(function (v, i) { return verRow(x, v, i, multi); }).join('')
+                body = (x.Note ? '<div class="fs-sub">' + esc(x.Note) + '</div>' : '')
+                    + x.Versions.map(function (v, i) { return verRow(x, v, i, multi); }).join('')
                     + (multi ? '<div class="fs-sub">💾 smazáním horších verzí se uvolní <strong>' + fmtBytes(savings(x)) + '</strong></div>' : '');
                 var tgt = x.TargetQuality || (cfgCache && cfgCache.SuggestTargetQuality) || '1080p';
                 var below = x.Versions[0] && qLevel(x.Versions[0].Quality) < qLevel(tgt);

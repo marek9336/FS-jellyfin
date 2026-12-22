@@ -192,43 +192,164 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(["b"], LibraryFiles.DefaultDelete(list));
     }
 
+    private static LibraryVersion Ver(string file, string? quality, int? min = 108, string audio = "CZ", string subs = "") => new()
+    {
+        Path = file.StartsWith('/') ? file : "/Filmy/" + file, Quality = quality, DurationSec = min * 60,
+        AudioLangs = [.. audio.Split(',', StringSplitOptions.RemoveEmptyEntries)], SubLangs = [.. subs.Split(',', StringSplitOptions.RemoveEmptyEntries)],
+    };
+
+    private static List<string> Auto(string mode, string name, string original, params LibraryVersion[] versions) =>
+        LibraryFiles.AutoDelete(
+            new Suggestion { Kind = "duplicate", Title = name, OriginalTitle = original, Versions = LibraryFiles.BestFirst(versions) },
+            LibraryFiles.AutoDeleteMaxLevel(mode, false), "CZ").Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal).ToList();
+
     // Marek 22. 12. 2026: SD duplicity mazat hned, HD a výš jen ručně (pokud to nezvolí jinak)
     [Fact]
     public void AutoDeleteOnlyWorseUpToLimit()
     {
-        LibraryVersion V(string p, string? q, int dur = 7000, string[]? audio = null, string[]? subs = null) => new()
-        {
-            Path = p, Quality = q, DurationSec = dur, AudioLangs = [.. audio ?? ["CZ"]], SubLangs = [.. subs ?? []],
-        };
-        var sd = LibraryFiles.AutoDeleteMaxLevel("SD", false);
-        Assert.Equal(sd, LibraryFiles.AutoDeleteMaxLevel(null, false));
-        Assert.Equal(int.MaxValue, LibraryFiles.AutoDeleteMaxLevel(null, true));
+        Assert.Equal(1, LibraryFiles.AutoDeleteMaxLevel(null, false)); // výchozí SD
+        Assert.Equal(int.MaxValue, LibraryFiles.AutoDeleteMaxLevel(null, true)); // dřívější „…a automaticky nahradit"
         Assert.Equal(0, LibraryFiles.AutoDeleteMaxLevel("off", true));
+        Assert.Equal(0, LibraryFiles.AutoDeleteMaxLevel("nesmysl", true));
 
-        var group = LibraryFiles.BestFirst([V("sd", "SD"), V("fhd", "1080p"), V("hd", "720p"), V("fhd2", "1080p", 7100)]);
-        LibraryFiles.MarkLengths(group);
-        Assert.Equal(["sd"], LibraryFiles.AutoDelete(group, sd));
-        Assert.Equal(["hd", "sd"], LibraryFiles.AutoDelete(group, LibraryFiles.AutoDeleteMaxLevel("720p", false)).Order());
-        Assert.Equal(["hd", "sd"], LibraryFiles.AutoDelete(group, LibraryFiles.AutoDeleteMaxLevel("1080p", false)).Order()); // stejná 1080p ne
-        Assert.Equal(3, LibraryFiles.AutoDelete(group, int.MaxValue).Count);                                                 // „vždy" i stejnou
-        Assert.Empty(LibraryFiles.AutoDelete(group, 0));
+        LibraryVersion[] all = [Ver("Deadpool SD.avi", "SD"), Ver("Deadpool HD.mkv", "720p", 110), Ver("Deadpool FHD.mkv", "1080p"), Ver("Deadpool.mp4", "1080p", 105)];
+        all[2].Bitrate = 9_000_000;
+        Assert.Empty(Auto("off", "Deadpool", "Deadpool", all));
+        Assert.Equal(["Deadpool SD.avi"], Auto("SD", "Deadpool", "Deadpool", all));
+        Assert.Equal(["Deadpool HD.mkv", "Deadpool SD.avi"], Auto("720p", "Deadpool", "Deadpool", all));
+        Assert.Equal(["Deadpool HD.mkv", "Deadpool SD.avi"], Auto("1080p", "Deadpool", "Deadpool", all)); // stejná kvalita ne
+        Assert.Equal(["Deadpool HD.mkv", "Deadpool SD.avi", "Deadpool.mp4"], Auto("all", "Deadpool", "Deadpool", all)); // „vždy" i stejná
+        Assert.Empty(Auto("all", "Deadpool", "Deadpool", Ver("Deadpool SD.avi", "SD")));
+    }
 
-        // Neztratit jazyk: SD s CZ dabingem vedle 1080p jen anglicky zůstává; CZ titulky stačí v lepší ve zvuku
-        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("sd", "SD"), V("fhd", "1080p", audio: ["EN"])]), sd));
-        Assert.Equal(["sd"], LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("sd", "SD", audio: ["EN"], subs: ["CZ"]), V("fhd", "1080p", audio: ["CZ", "EN"])]), sd));
+    // 580 z 948 SD filmů v knihovně nemá u zvuku jazyk — bývá to jediný dabing
+    [Fact]
+    public void AutoDeleteNeverLosesLanguage()
+    {
+        List<string> Sd(string audio, string subs, string bestAudio, string bestSubs = "") =>
+            Auto("all", "Focus", "Focus", Ver("Focus.avi", "SD", 105, audio, subs), Ver("Focus.mkv", "1080p", 105, bestAudio, bestSubs));
+        Assert.Single(Sd("CZ", "", "CZ,EN"));
+        Assert.Single(Sd("", "", "CZ")); // neznámý jazyk, ale český dabing zůstává
+        Assert.Single(Sd("EN", "CZ", "CZ,EN")); // české titulky nahradí český zvuk
+        Assert.Empty(Sd("", "", "EN")); // neznámý jazyk = nejspíš jediný dabing
+        Assert.Empty(Sd("CZ", "", "EN"));
+        Assert.Empty(Sd("CZ", "", "")); // u lepší verze jazyk nevíme
+        Assert.Empty(Sd("EN", "CZ", "EN")); // jediné české titulky
+        Assert.Empty(Sd("SK", "", "CZ,EN"));
+        Assert.Empty(Sd("CZ", "PL", "CZ"));
+    }
 
-        // Jiná délka, podezřelá verze, neznámá kvalita (DVD složka) — nikdy
-        var longer = LibraryFiles.BestFirst([V("sd", "SD", 9000), V("fhd", "1080p")]);
-        LibraryFiles.MarkLengths(longer);
-        Assert.Empty(LibraryFiles.AutoDelete(longer, int.MaxValue));
-        var suspect = V("sd", "SD");
-        suspect.Suspect = "jiný film";
-        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([suspect, V("fhd", "1080p")]), int.MaxValue));
-        var bestSuspect = V("fhd", "1080p");
-        bestSuspect.Suspect = "jiný film";
-        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("sd", "SD"), bestSuspect]), int.MaxValue));
-        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("dvd", null), V("fhd", "1080p")]), int.MaxValue));
-        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("sd", "SD"), V("dvd", null)]), int.MaxValue));
+    [Fact]
+    public void AutoDeleteOnlyWhenSure()
+    {
+        // DVD složka: Jellyfin u ní hlásí SD 720×576, jazyk nezná (Matrix, Hon na čarodějnice)
+        Assert.Empty(Auto("all", "Matrix Revolutions", "The Matrix Revolutions", Ver("/Filmy/Matrix/MATRIX REVOLUTIONS", "SD", 129, ""), Ver("Matrix Revolutions.mkv", "1080p", 129)));
+        // neznámá délka nebo kvalita, jiná délka
+        Assert.Empty(Auto("all", "Deadpool", "Deadpool", Ver("Deadpool.avi", "SD", null), Ver("Deadpool.mkv", "1080p")));
+        Assert.Empty(Auto("all", "Deadpool", "Deadpool", Ver("Deadpool.avi", "SD"), Ver("Deadpool.mkv", "1080p", null)));
+        Assert.Empty(Auto("all", "Deadpool", "Deadpool", Ver("Deadpool.avi", null), Ver("Deadpool.mkv", "1080p")));
+        Assert.Empty(Auto("all", "Deadpool", "Deadpool", Ver("Deadpool.avi", "SD", 114), Ver("Deadpool.mkv", "1080p")));
+        // něco podezřelého v duplicitě = Jellyfin nejspíš míchá různé filmy → celé ručně
+        var wrong = Ver("Titanic (1997).avi", "SD");
+        wrong.Suspect = "jiný film";
+        Assert.Empty(Auto("all", "Deadpool", "Deadpool", wrong, Ver("Deadpool.avi", "SD"), Ver("Deadpool.mkv", "1080p")));
+        // dva disky téhož filmu nejsou dvě verze
+        Assert.Empty(Auto("all", "Obchodník se smrtí", "Lord of War", Ver("Lord of War cd1.avi", "SD", 60), Ver("Lord of War cd2.avi", "SD", 61)));
+        Assert.Empty(Auto("all", "Obchodník se smrtí", "Lord of War", Ver("Lord of War (cd 1).avi", "SD", 60), Ver("Lord of War (cd 2).avi", "SD", 61)));
+        Assert.Empty(Auto("all", "Obchodník se smrtí", "Lord of War", Ver("Lord of War (1. část).avi", "SD", 60), Ver("Lord of War (2. část).avi", "SD", 61)));
+        Assert.Empty(Auto("all", "Relikvie smrti – část 1", "Deathly Hallows: Part 1", Ver("Relikvie smrti - část 1 (cd 1).avi", "SD", 73), Ver("Relikvie smrti - část 1 (cd 2).avi", "SD", 73)));
+        Assert.Single(Auto("SD", "Relikvie smrti – část 1", "Deathly Hallows: Part 1", Ver("Relikvie smrti – část 1 (2010) - [1080p CZ].mp4", "SD", 146), Ver("Relikvie smrti - část 1.mkv", "4K", 146)));
+    }
+
+    // Skutečné případy z knihovny: Jellyfin dal pod „Na vlnách podivna" čtyři různé Piráty z Karibiku
+    [Theory]
+    [InlineData("Piráti z karibiku - Na Konci Světa.avi", "Piráti z Karibiku: Na vlnách podivna", "Pirates of the Caribbean: On Stranger Tides", false)]
+    [InlineData("Piráti z Karibiku.avi", "Piráti z Karibiku: Na vlnách podivna", "Pirates of the Caribbean: On Stranger Tides", false)]
+    [InlineData("Matrix Reloaded.avi", "Matrix", "The Matrix", false)]
+    [InlineData("Matrix.avi", "Matrix Reloaded", "The Matrix Reloaded", false)]
+    [InlineData("Rychle a zběsile.avi", "Rychle a zběsile 2", "2 Fast 2 Furious", false)]
+    [InlineData("Harry Potter a Relikvie smrti - část 2.mkv", "Harry Potter a Relikvie smrti – část 1", "Harry Potter and the Deathly Hallows: Part 1", false)]
+    [InlineData("Star.Wars.Episode.IV.avi", "Star Wars: Epizoda I – Skrytá hrozba", "Star Wars: Episode I - The Phantom Menace", false)]
+    [InlineData("Mike i Dave sháněj holku (2016) - [1080p CZ].mp4", "Mike i Dave sháněj holku", "Mike and Dave Need Wedding Dates", true)]
+    [InlineData("Harry Potter A Relikvie Smrti 1.mkv", "Harry Potter a Relikvie smrti – část 1", "Harry Potter and the Deathly Hallows: Part 1", false)] // chybí „část" → radši ručně
+    [InlineData("Inception Počátek 2010 BRRip x264-AC3-720cz-eng.mkv", "Počátek", "Inception", true)]
+    [InlineData("Počátek 2010 UHD.mkv", "Počátek", "Inception", true)]
+    [InlineData("Black.Widow.2021.1080p.WEB-DL.CZ.mkv", "Black Widow", "Black Widow", true)]
+    [InlineData("28 let pote.mkv", "28 let poté", "28 Years Later", true)]
+    [InlineData("Auta 2 (2011) - [1080p CZ].avi", "Auta 2", "Cars 2", true)]
+    [InlineData("Running Man.mkv", "Běžící muž", "The Running Man", true)]
+    public void TitleMatchesExactly(string file, string name, string original, bool expected) =>
+        Assert.Equal(expected, LibraryFiles.TitleMatches(LibraryFiles.Describe(new LibraryVersion { Path = "/Filmy/" + file }).Title, name, original));
+
+    [Fact]
+    public void AutoDeleteKeepsOtherMovieOfSeries()
+    {
+        const string Name = "Piráti z Karibiku: Na vlnách podivna", Original = "Pirates of the Caribbean: On Stranger Tides";
+        var right = "Piráti z Karibiku - Na vlnách podivna.avi";
+        Assert.Empty(Auto("all", Name, Original, Ver("Piráti z karibiku - Prokletí Černé perly.avi", "SD", 137), Ver("Piráti z Karibiku - Na vlnách podivna.mkv", "1080p", 137)));
+        Assert.Empty(Auto("all", Name, Original, Ver(right, "SD", 137), Ver("Piráti z karibiku - Prokletí Černé perly.mkv", "1080p", 137))); // jiný film je ten lepší
+        Assert.Equal([right], Auto("SD", Name, Original, Ver(right, "SD", 137), Ver("Piráti z Karibiku - Na vlnách podivna.mkv", "1080p", 137)));
+    }
+
+    // Plugin pojmenuje obě verze stejně („Aladin (2019) - [1080p CZ].mp4" × „.mkv") — titulky a .nfo jsou společné
+    [Fact]
+    public void DeleteVideoKeepsSidecarsOfRemainingVideo()
+    {
+        var dir = Path.Combine(Lib, "Aladin (2019)");
+        Directory.CreateDirectory(dir);
+        string F(string name)
+        {
+            var f = Path.Combine(dir, name);
+            File.WriteAllText(f, "x");
+            return f;
+        }
+
+        var worse = F("Aladin (2019) - [1080p CZ].mp4");
+        string[] keep = [F("Aladin (2019) - [1080p CZ].mkv"), F("Aladin (2019) - [1080p CZ].cs.srt"), F("Aladin (2019) - [1080p CZ].nfo")];
+        Assert.Equal([worse], LibraryFiles.DeleteVideo(worse, [Lib]));
+        Assert.All(keep, f => Assert.True(File.Exists(f)));
+
+        // „Film.avi" vedle „Film.CZ.mkv": „Film.CZ.srt" patří té druhé, „Film.srt" mazané
+        var plain = F("Film.avi");
+        var own = F("Film.srt");
+        string[] other = [F("Film.CZ.mkv"), F("Film.CZ.srt")];
+        Assert.Equal([plain, own], LibraryFiles.DeleteVideo(plain, [Lib]));
+        Assert.All(other, f => Assert.True(File.Exists(f)));
+    }
+
+    // Argo, Bohemian Rhapsody: po smazání horší verze přibyla další a v Duplicitách se už nikdy neukázala
+    [Fact]
+    public void DuplicateResolvedByDeleteReopens()
+    {
+        static Suggestion Dup(string status, string? note, params string[] files) => new()
+        {
+            Id = "dup:1", Kind = "duplicate", Title = "Argo", Status = status, Note = note, Versions = [.. files.Select(f => new LibraryVersion { Path = f })],
+        };
+        var found = Dup("new", null, "Argo.mkv", "Argo.mp4");
+        Assert.True(SuggestionStore.Reopens(Dup("done", "Smazáno horších verzí: 1", "Argo.mkv"), found));
+        Assert.True(SuggestionStore.Reopens(Dup("done", "🧹 Automaticky smazáno 22. 12. 2026 7:53: SD Argo.avi; zůstává 1080p Argo.mkv", "Argo.mkv"), found));
+        Assert.False(SuggestionStore.Reopens(Dup("done", "Smazáno verzí: 1", "Argo.mkv"), Dup("new", null, "Argo.mkv"))); // nic nepřibylo
+        Assert.False(SuggestionStore.Reopens(Dup("done", "Smazáno verzí: 1; ponecháno 2 verzí", "Argo.mkv", "Argo 4K.mkv"), found)); // nechal sis víc verzí
+        Assert.False(SuggestionStore.Reopens(Dup("done", "Vyřazeno: Argo.mp4", "Argo.mkv"), found)); // „tohle je jiný film"
+        Assert.False(SuggestionStore.Reopens(Dup("rejected", "Smazáno verzí: 1", "Argo.mkv"), found));
+
+        // 🧹 smí jen na nové a znovu otevřené
+        Assert.True(SuggestionStore.AllowsAutoDelete(null, found));
+        Assert.True(SuggestionStore.AllowsAutoDelete(Dup("new", null, "Argo.mkv", "Argo.mp4"), found));
+        Assert.True(SuggestionStore.AllowsAutoDelete(Dup("done", "Smazáno verzí: 1", "Argo.mkv"), found));
+        Assert.False(SuggestionStore.AllowsAutoDelete(Dup("new", "Vyřazeno: Argo.mp4", "Argo.mkv", "Argo.avi"), found));
+        Assert.False(SuggestionStore.AllowsAutoDelete(Dup("done", "Smazáno verzí: 1; ponecháno 2 verzí", "Argo.mkv", "Argo 4K.mkv"), found));
+        Assert.False(SuggestionStore.AllowsAutoDelete(Dup("rejected", null, "Argo.mkv", "Argo.mp4"), found));
+
+        // uložení: znovu otevřená drží záznam, co se smazalo dřív; vyřízená 🧹 se uloží rovnou jako vyřízená
+        var store = new SuggestionStore(Path.Combine(_root, "dup.json"), _ => { });
+        store.Merge([Dup("done", "🧹 Automaticky smazáno: SD Argo.avi", "Argo.mkv")], ["duplicate"]);
+        Assert.Equal("done", store.Get("dup:1")!.Status);
+        store.Merge([found], ["duplicate"]);
+        Assert.Equal("new", store.Get("dup:1")!.Status);
+        Assert.Contains("SD Argo.avi", store.Get("dup:1")!.Note);
+        store.Merge([Dup("new", null, "Argo.mkv", "Argo.mp4")], ["duplicate"]);
+        Assert.Contains("SD Argo.avi", store.Get("dup:1")!.Note); // ani další kontrola záznam nezahodí
     }
 
     [Fact]

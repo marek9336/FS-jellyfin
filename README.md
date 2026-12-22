@@ -56,16 +56,19 @@ rovnou do knihovny filmů a seriálů. Běží celý uvnitř Jellyfinu — žád
   podle S01E02 / 1x02 v názvech; řadu bez označení vezme z názvu archivu („9. série"). Co nepozná,
   nechá ve skryté složce `.nerozpoznane` u seriálu. Zaheslované archivy neumí. Rozbaluje knihovnou
   SharpCompress, kterou má Jellyfin 12 sám — nic dalšího se neinstaluje.
-- **Navržené** (kontrola knihovny filmů — nestahuje ani nemaže samo nic kromě 🧹 níž):
+- **Navržené** (kontrola knihovny — sama nic nestahuje, pokud to nezapneš, a maže jen 🧹 horší SD duplicity, jde vypnout):
   - *lepší verze*: film pod Full HD → najde 1080p na Fastshare, „Stáhnout" (volitelně **nahradit** —
     stará verze se smaže až po úspěšném stažení), „Stačí" (už nenavrhovat), „Smazat film",
   - 💾 *úspornější verze* (volitelně, Nastavení): stejná třída kvality, stejná délka (±5 min), preferovaný jazyk, aspoň
     minimální velikost a úspora aspoň 30 %; menší lepší / úspornější verzi jde volitelně stahovat automaticky,
   - 🧹 *horší verze duplicit mazat automaticky* (Nastavení, od 0.23): nikdy / **jen SD — výchozí** / do 720p / do 1080p / vždy.
-    Smaže se jen verze horší než ta, co zůstává (u „vždy" i stejná), se stejnou délkou, sedící k filmu a bez ztráty
-    jazyka (zvuk i titulky mazané verze musí mít i lepší); neznámá kvalita (DVD složka) nikdy. Platí pro duplicity filmů
-    při kontrole knihovny i pro náhradu po automatickém stažení úspornější verze. Záznam: návrh ve ✔ Vyřízených
-    („🧹 Automaticky smazáno…") a log Jellyfinu. Starší „…a automaticky nahradit" = „vždy",
+    Dělá to kontrola knihovny (📂 Projít knihovnu, nebo sama po nastaveném počtu dní) u filmů, které jsou v knihovně
+    víckrát, a jen když je jisté, že jde o tentýž film: název souboru odpovídá filmu, známá délka se liší nejvýš o 5 minut,
+    lepší verze má zvuk v jazyce 1 a všechny jazyky té mazané a v duplicitě není nic podezřelého. Ostatní (jiný název,
+    neznámá délka, DVD složka, díly seriálů) zůstane v Duplicitách k ručnímu smazání. „Vždy" maže i stejnou kvalitu a po
+    automatickém stažení úspornější verze hned i tu starou (dřívější „…a automaticky nahradit"). Záznam: film ve
+    ✔ Vyřízených („🧹 Automaticky smazáno…") a log Jellyfinu,
+  - duplicita vyřízená smazáním se vrátí, když k filmu přibude další verze,
   - ▶ *Přehrát* u každého souboru (otevře ho v Jellyfinu v nové záložce — u divných názvů hned vidíš, co to je),
     📺 *Přesun do seriálů* u filmů a v Bez metadat (existující nebo nový seriál, řada/díl volitelně — jinak odhad po skenu),
   - 🗣 *jazyky seriálu*: hlavní verze (CZ) a další (EN + CZ titulky…) — díl bez některé verze je mezi chybějícími,

@@ -1097,7 +1097,13 @@ public class FsController : ControllerBase
             x.Versions = x.Versions.Where(v => !gone.Contains(v.Path)).ToList();
             x.DeletePaths = x.Versions.Skip(1).Select(v => v.Path).ToList();
             x.DecidedUtc = DateTime.UtcNow;
-            x.Note = $"Smazáno verzí: {deleted}" + (failed.Count > 0 ? "; nesmazáno: " + string.Join(", ", failed.Select(f => f.Why)) : string.Empty);
+            x.Note = (x.Note?.Contains(SuggestionStore.AutoDeletedMark, StringComparison.Ordinal) == true ? x.Note + "; pak ručně: " : string.Empty)
+                + $"Smazáno verzí: {deleted}" + (failed.Count > 0 ? "; nesmazáno: " + string.Join(", ", failed.Select(f => f.Why)) : string.Empty);
+            if (gone.Count == 0)
+            {
+                return; // nic se nesmazalo — návrh zůstává k řešení
+            }
+
             if (x.Versions.Count > 1)
             {
                 // Nechal sis víc verzí schválně (Harry Potter: 4K + Full HD) — rozhodnuto, znovu nenabízet
@@ -1127,7 +1133,7 @@ public class FsController : ControllerBase
             }
         });
         QueueScan();
-        return Ok(new { success = failed.Count == 0, message = $"Smazáno {deleted} {(deleted == 1 ? "verze" : "verzí")}." + (failed.Count > 0 ? " Něco se smazat nepovedlo." : string.Empty) });
+        return Ok(new { success = failed.Count == 0, message = $"Smazáno {deleted} {(deleted == 1 ? "verze" : "verzí")}." + (failed.Count > 0 ? " Nesmazáno: " + string.Join("; ", failed.Select(f => f.Why)) : string.Empty) });
     }
 
     /// <summary>
@@ -1996,7 +2002,7 @@ public class FsController : ControllerBase
             x.Note = $"Film smazán ({deleted} souborů)" + (failed.Count > 0 ? "; nesmazáno: " + string.Join(", ", failed.Select(f => f.Why)) : string.Empty);
         });
         QueueScan();
-        return Ok(new { success = failed.Count == 0, message = failed.Count == 0 ? "Film smazán." : "Něco se smazat nepovedlo." });
+        return Ok(new { success = failed.Count == 0, message = failed.Count == 0 ? "Film smazán." : "Nesmazáno: " + string.Join("; ", failed.Select(f => f.Why)) });
     }
 
     public sealed class DecideRequest
@@ -2055,6 +2061,10 @@ public class FsController : ControllerBase
                 {
                     deleted++;
                     _logger.LogInformation("Fastshare: smazáno z knihovny {Path}", p);
+                }
+                else if (Directory.Exists(p))
+                {
+                    failed.Add((p, Path.GetFileName(p) + " je složka (DVD / Blu-ray) — plugin maže jen soubory, smaž ji v Jellyfinu nebo na disku"));
                 }
             }
             catch (Exception ex)

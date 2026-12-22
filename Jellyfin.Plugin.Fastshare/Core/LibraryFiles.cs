@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Jellyfin.Plugin.Fastshare.Core;
 
 /// <summary>
@@ -60,12 +62,34 @@ public static class LibraryFiles
     /// <summary>Mají dva názvy společné aspoň jedno významné slovo? („Thor Temný svět" × „Thor: Temný svět")</summary>
     public static bool TitlesOverlap(string? a, string? b)
     {
-        static HashSet<string> Words(string? s) => FileNameParser.Normalize(s).Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Where(w => w.Length >= 3 && !Stop.Contains(w) && !w.All(char.IsDigit))
-            .ToHashSet();
-        var wa = Words(a);
-        var wb = Words(b);
+        var wa = TitleWords(a);
+        var wb = TitleWords(b);
         return wa.Count > 0 && wb.Count > 0 && wa.Overlaps(wb);
+    }
+
+    /// <summary>Významná slova názvu: bez diakritiky, od 3 písmen, bez čísel a slov jako „the", „film", „dabing".</summary>
+    private static HashSet<string> TitleWords(string? s) => FileNameParser.Normalize(s).Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Where(w => w.Length >= 3 && !Stop.Contains(w) && !w.All(char.IsDigit))
+        .ToHashSet();
+
+    /// <summary>
+    /// Je název souboru opravdu název filmu (českého, původního, nebo obou)? Přísnější než TitlesOverlap, pro mazání bez
+    /// ptaní: Jellyfin umí dát pod jeden film celou sérii (Piráti z Karibiku 4×) a délky se liší o minuty. Nesmí tedy nic
+    /// přebývat („Na konci světa" u „Na vlnách podivna", „cd1"), chybět („Matrix" u „Matrix Reloaded") ani nesedět číslo dílu.
+    /// </summary>
+    public static bool TitleMatches(string? fileTitle, string? name, string? originalTitle)
+    {
+        var file = TitleWords(fileTitle);
+        var numbers = SequelNumbers(fileTitle);
+        bool Whole(string? title)
+        {
+            var words = TitleWords(title);
+            return words.Count > 0 && file.IsSupersetOf(words) && numbers.SetEquals(SequelNumbers(title));
+        }
+
+        var known = TitleWords(name);
+        known.UnionWith(TitleWords(originalTitle));
+        return file.IsSubsetOf(known) && (Whole(name) || Whole(originalTitle));
     }
 
     private static readonly Dictionary<string, int> Roman = new(StringComparer.Ordinal)
@@ -251,37 +275,55 @@ public static class LibraryFiles
         _ => Level(mode),
     };
 
+    private static readonly Regex DiscNumber = new(@"\b(?:cd|dis[ck]|dvd) ?\d{1,2}\b", RegexOptions.Compiled);
+
+    private static readonly Regex PartNumber = new(@"\b(?:part|pt|cast|dil) ?\d{1,2}\b|\b\d{1,2} ?(?:cast|dil)\b", RegexOptions.Compiled);
+
     /// <summary>
-    /// Které verze filmu smazat bez ptaní: horší verze, které by šly smazat i ručně (ne podezřelé, stejná délka),
-    /// se známou kvalitou do stropu `maxLevel` a horší než nejlepší verze (u „vždy" i stejná), a jen když se tím
-    /// neztratí žádný jazyk — zvuk mazané verze musí mít i nejlepší, titulky musí mít nejlepší ve zvuku nebo titulcích.
-    /// Nejlepší verze musí mít známou kvalitu a sedět k filmu. Neznámá kvalita (DVD složka, nezjištěné rozlišení) nikdy.
+    /// Je soubor jen kus filmu („cd1", „(disc 2)", „1. část")? Druhý kus není druhá verze. Film, který má část přímo
+    /// v názvu („Relikvie smrti – část 1"), se za kus nepočítá.
     /// </summary>
-    public static List<string> AutoDelete(List<LibraryVersion> bestFirst, int maxLevel)
+    private static bool IsSplitPart(string path, string? name, string? originalTitle)
     {
-        if (maxLevel <= 0 || bestFirst.Count < 2)
+        var file = FileNameParser.Normalize(Path.GetFileNameWithoutExtension(path));
+        return DiscNumber.IsMatch(file)
+            || (PartNumber.IsMatch(file) && !PartNumber.IsMatch(FileNameParser.Normalize(name)) && !PartNumber.IsMatch(FileNameParser.Normalize(originalTitle)));
+    }
+
+    /// <summary>
+    /// Které verze filmu smazat bez ptaní (cesty). Nikdo to nekontroluje a smazané se nevrátí, takže jen když je jisté všechno:
+    ///  - v celé skupině není nic podezřelého (jinak Jellyfin nejspíš míchá různé filmy),
+    ///  - mazaná i nejlepší verze jsou celé videosoubory (ne DVD složka ani „cd1") s názvem filmu a známou kvalitou i délkou
+    ///    (rozdíl do 5 min),
+    ///  - mazaná má kvalitu do stropu `maxLevel` a horší než nejlepší (u „vždy" stačí stejná),
+    ///  - nejlepší má zvuk v hlavním jazyce `mainLang` a všechny jazyky mazané verze (titulky stačí i jako zvuk) — většina
+    ///    starých SD souborů jazyk zvuku neuvádí, a bývá to jediný dabing.
+    /// Všechno ostatní zůstane v Duplicitách k ručnímu smazání. `s.Versions` jsou seřazené od nejlepší.
+    /// </summary>
+    public static List<string> AutoDelete(Suggestion s, int maxLevel, string? mainLang)
+    {
+        if (maxLevel <= 0 || s.Versions.Count < 2 || s.Versions.Any(v => v.Suspect != null))
         {
             return new();
         }
 
-        var best = bestFirst[0];
+        bool Sure(LibraryVersion v) => IsVideoFile(v.Path) && !IsSplitPart(v.Path, s.Title, s.OriginalTitle) && Level(v.Quality) > 0 && v.DurationSec is > 0
+            && TitleMatches(v.FileTitle ?? Describe(v).Title, s.Title, s.OriginalTitle);
+
+        var best = s.Versions[0];
         var bestLevel = Level(best.Quality);
-        if (bestLevel == 0 || best.Suspect != null)
+        var main = LangVariant.Normalize(mainLang);
+        var audio = best.AudioLangs.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var any = best.SubLangs.Concat(audio).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!Sure(best) || (main != null && !audio.Contains(main)))
         {
             return new();
         }
 
-        var preselected = DefaultDelete(bestFirst).ToHashSet(StringComparer.Ordinal);
-        var bestLangs = best.AudioLangs.Concat(best.SubLangs).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return bestFirst.Skip(1)
-            .Where(v => preselected.Contains(v.Path))
-            .Where(v =>
-            {
-                var l = Level(v.Quality);
-                return l > 0 && l <= maxLevel && (l < bestLevel || (maxLevel == int.MaxValue && l == bestLevel));
-            })
-            .Where(v => v.AudioLangs.All(a => best.AudioLangs.Contains(a, StringComparer.OrdinalIgnoreCase))
-                && v.SubLangs.All(bestLangs.Contains))
+        return s.Versions.Skip(1)
+            .Where(v => Sure(v) && Math.Abs(v.DurationSec!.Value - best.DurationSec!.Value) <= 300)
+            .Where(v => Level(v.Quality) <= maxLevel && (Level(v.Quality) < bestLevel || (maxLevel == int.MaxValue && Level(v.Quality) == bestLevel)))
+            .Where(v => v.AudioLangs.All(audio.Contains) && v.SubLangs.All(any.Contains) && (main != null || v.AudioLangs.Count > 0))
             .Select(v => v.Path)
             .ToList();
     }
@@ -554,10 +596,15 @@ public static class LibraryFiles
         File.Delete(path);
         deleted.Add(path);
 
-        foreach (var f in Directory.EnumerateFiles(dir))
+        // „Film - [1080p CZ].mp4" vedle „Film - [1080p CZ].mkv" (nebo „Film.avi" vedle „Film.CZ.mkv"): titulky a .nfo, které
+        // patří i videu, co zůstává, nechat
+        var others = Directory.EnumerateFiles(dir).Where(IsVideoFile).Select(f => Path.GetFileNameWithoutExtension(f) + ".")
+            .Where(b => b.Length > baseName.Length).ToList();
+        foreach (var f in Directory.GetFiles(dir))
         {
             var name = Path.GetFileName(f);
-            if (name.StartsWith(baseName + ".", StringComparison.Ordinal) && SidecarExtensions.Contains(Path.GetExtension(f)))
+            if (name.StartsWith(baseName + ".", StringComparison.Ordinal) && SidecarExtensions.Contains(Path.GetExtension(f))
+                && !others.Any(b => name.StartsWith(b, StringComparison.Ordinal)))
             {
                 File.Delete(f);
                 deleted.Add(f);

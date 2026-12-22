@@ -24,9 +24,6 @@ public sealed class LibraryAdvisor : BackgroundService
 
     private readonly FsState _state;
     private readonly ILibraryManager _library;
-
-    /// <summary>Cesty, které 🧹 automaticky smazal (aby je konec téže kontroly nevrátil do Duplicit).</summary>
-    private readonly HashSet<string> _autoDeleted = new(StringComparer.Ordinal);
     private readonly IMediaSourceManager _mediaSources;
     private readonly ILogger<LibraryAdvisor> _logger;
     private readonly SemaphoreSlim _trigger = new(0, 1);
@@ -296,6 +293,12 @@ public sealed class LibraryAdvisor : BackgroundService
         var jobs = new List<SearchJob>();
         foreach (var g in groups.Values.Where(g => g.Versions.Count > 0))
         {
+            // Smazané od posledního skenu má Jellyfin pořád v databázi (není-li na disku nic, je nejspíš odpojený → nechat být)
+            if (g.Versions.Any(v => OnDisk(v.Path)))
+            {
+                g.Versions.RemoveAll(v => !OnDisk(v.Path));
+            }
+
             var best = LibraryFiles.BestFirst(g.Versions);
             var id = g.Main.Id.ToString("N");
             foreach (var v in best)
@@ -381,12 +384,12 @@ public sealed class LibraryAdvisor : BackgroundService
                 Find = c => FindBetterAsync(main, target, cfg, c),
                 Apply = cand =>
                 {
-                    if (d != null)
+                    if (d is { Status: "new" })
                     {
                         d.Candidate = cand;
                         _state.Suggestions.Upsert(d);
                     }
-                    else if (cand != null)
+                    else if (cand != null && !rejected.Contains(upId)) // i duplicita, ze které po 🧹 zbyla jediná verze
                     {
                         var up = new Suggestion
                         {
@@ -416,15 +419,16 @@ public sealed class LibraryAdvisor : BackgroundService
 
         // Duplicity, filmy bez metadat a díly jsou hotové hned — uložit, ať jsou v GUI, i když
         // hledání lepších verzí poběží ještě dny
+        var cleaned = AutoDeleteDuplicates(found, cfg);
         _state.Suggestions.Merge(found, new[] { "identify", "duplicate", "episode", "missing", "misplaced", "tomovies" });
         ResolveQueued();
-        AutoDeleteDuplicates(cfg);
+        found.RemoveAll(f => f.Kind == "duplicate" && f.Status != "new"); // vyřízené 🧹 — dál se nepočítají
         if (localOnly)
         {
             var local = string.Create(
                 CultureInfo.InvariantCulture,
                 $"Knihovna prošlá (bez Fastshare): {movies.Count} filmů — {found.Count(f => f.Kind == "duplicate")} duplicit, {found.Count(f => f.Kind == "identify")} bez metadat; "
-                + $"{_state.Suggestions.Series.Count} seriálů — {found.Count(f => f.Kind == "episode")} dílů k řešení");
+                + $"{_state.Suggestions.Series.Count} seriálů — {found.Count(f => f.Kind == "episode")} dílů k řešení") + cleaned;
             Status.LastResult = local;
             Status.LastRunUtc = DateTime.UtcNow; // jen v paměti — termín hledání na Fastshare (SuggestionState.LastRunUtc) se nehýbe
             Status.Phase = null;
@@ -521,11 +525,11 @@ public sealed class LibraryAdvisor : BackgroundService
             _prioritySeries.TryRemove(p, out _);
         }
 
-        // Co 🧹 na začátku smazal, už v knihovně není — nevracet to do Duplicit
-        foreach (var d in found.Where(f => f.Kind == "duplicate"))
+        // Hledání trvá i dny — co jsi mezitím v Duplicitách smazal, nevracet jako novou duplicitu
+        foreach (var d in found.Where(f => f.Kind == "duplicate" && f.Versions.Any(v => OnDisk(v.Path))))
         {
-            d.Versions.RemoveAll(v => _autoDeleted.Contains(v.Path));
-            d.DeletePaths.RemoveAll(_autoDeleted.Contains);
+            d.Versions = d.Versions.Where(v => OnDisk(v.Path)).ToList();
+            d.DeletePaths = d.DeletePaths.Where(OnDisk).ToList();
         }
 
         found.RemoveAll(f => f.Kind == "duplicate" && f.Versions.Count <= 1);
@@ -540,7 +544,7 @@ public sealed class LibraryAdvisor : BackgroundService
             CultureInfo.InvariantCulture,
             $"{movies.Count} filmů: {found.Count(f => f.Kind == "duplicate")} duplicit, {found.Count(f => f.Kind == "identify")} bez metadat; "
             + $"{_state.Suggestions.Series.Count} seriálů: {found.Count(f => f.Kind == "episode")} dílů k sjednocení; "
-            + $"hledáno {searched}× (návrhů lepší verze {found.Count(f => f.Kind == "upgrade")})");
+            + $"hledáno {searched}× (návrhů lepší verze {found.Count(f => f.Kind == "upgrade")})") + cleaned;
         Status.LastResult = summary;
         Status.LastRunUtc = DateTime.UtcNow;
         _state.Suggestions.SetLastRun(summary);
@@ -1372,11 +1376,9 @@ public sealed class LibraryAdvisor : BackgroundService
             return;
         }
 
-        // Starou verzi po stažení smazat jen do stropu „Horší verze duplicit mazat automaticky" (výchozí SD) — jinak
-        // zůstane vedle a ukáže se v Duplicitách k ručnímu smazání
-        var max = LibraryFiles.AutoDeleteMaxLevel(cfg.AutoDeleteUpTo, cfg.AutoReplaceSmaller);
-        var replace = s.Versions.All(v => LibraryFiles.Level(v.Quality) is > 0 and var l && l <= max
-            && (l < LibraryFiles.Level(c.Quality) || max == int.MaxValue));
+        // Jakou má stažený soubor doopravdy kvalitu, délku a jazyk, se ví až po skenu (název umí lhát: „[1080p CZ].mp4" je
+        // 640×480), takže starou verzi hned po stažení maže jen volba „vždy". Jinak zůstane vedle a rozhodne kontrola knihovny.
+        var replace = LibraryFiles.AutoDeleteMaxLevel(cfg.AutoDeleteUpTo, cfg.AutoReplaceSmaller) == int.MaxValue;
         if (_state.Queue.Add(QueueItemFactory.FromSuggestion(s, replace)) != AddOutcome.Added)
         {
             return;
@@ -1393,39 +1395,48 @@ public sealed class LibraryAdvisor : BackgroundService
         _logger.LogInformation("Fastshare: automaticky zařazeno {Title}: {File} ({Old} → {New})", s.Title, c.FileName, Dedup.FormatSize(cur.SizeBytes), Dedup.FormatSize(c.SizeBytes));
     }
 
+    private static bool OnDisk(string path) => File.Exists(path) || Directory.Exists(path);
+
     /// <summary>
-    /// 🧹 Duplicity filmů: horší verze do stropu z Nastavení (výchozí SD) smazat hned, bez ptaní. Jen nerozhodnuté
-    /// návrhy (co sis nechal schválně, zůstává); co se smaže, je zapsané v návrhu (Navržené › vyřízené) a v logu.
+    /// 🧹 Duplicity filmů: horší verze do stropu z Nastavení (výchozí SD) smazat bez ptaní — co přesně smí, hlídá
+    /// LibraryFiles.AutoDelete. Pracuje s čerstvými nálezy ještě před uložením a nesahá na nic, o čem už je rozhodnuto (nechané,
+    /// vyřazené, odmítnuté). Záznam zůstane v návrhu (✔ Vyřízené) a v logu. Vrací dovětek do souhrnu kontroly.
     /// </summary>
-    private void AutoDeleteDuplicates(PluginConfiguration cfg)
+    private string AutoDeleteDuplicates(List<Suggestion> found, PluginConfiguration cfg)
     {
         var max = LibraryFiles.AutoDeleteMaxLevel(cfg.AutoDeleteUpTo, cfg.AutoReplaceSmaller);
         if (max <= 0)
         {
-            return;
+            return string.Empty;
         }
 
         var roots = LibraryRoots();
-        var any = false;
-        foreach (var s in _state.Suggestions.GetAll().Where(s => s.Kind == "duplicate" && s.Status == "new"))
+        var count = 0;
+        var bytes = 0L;
+        foreach (var s in found.Where(f => f.Kind == "duplicate"))
         {
-            var paths = LibraryFiles.AutoDelete(s.Versions, max);
-            if (paths.Count == 0 || !File.Exists(s.Versions[0].Path))
+            var old = _state.Suggestions.Get(s.Id);
+            var paths = SuggestionStore.AllowsAutoDelete(old, s)
+                ? LibraryFiles.AutoDelete(s, max, cfg.PreferredLang1)
+                : new List<string>();
+            var kept = new FileInfo(s.Versions[0].Path);
+            if (paths.Count == 0 || !kept.Exists || kept.Length == 0)
             {
                 continue;
             }
 
             var gone = new List<LibraryVersion>();
             var failed = new List<string>();
-            foreach (var v in s.Versions.Where(v => paths.Contains(v.Path, StringComparer.Ordinal)))
+            foreach (var v in s.Versions.Where(v => paths.Contains(v.Path, StringComparer.Ordinal)).ToList())
             {
                 try
                 {
                     if (LibraryFiles.DeleteVideo(v.Path, roots).Count > 0)
                     {
                         gone.Add(v);
-                        _autoDeleted.Add(v.Path);
-                        _logger.LogInformation("Fastshare: 🧹 duplicita {Title} — automaticky smazána horší verze {Quality} {Path} (zůstává {Best} {BestPath})", s.Title, v.Quality, v.Path, s.Versions[0].Quality, s.Versions[0].Path);
+                        _logger.LogInformation(
+                            "Fastshare: 🧹 duplicita {Title} — automaticky smazána horší verze {Quality} {Path} (zůstává {Best} {BestPath})",
+                            s.Title, v.Quality, v.Path, s.Versions[0].Quality, s.Versions[0].Path);
                     }
                 }
                 catch (Exception ex)
@@ -1440,35 +1451,39 @@ public sealed class LibraryAdvisor : BackgroundService
                 continue;
             }
 
-            any |= gone.Count > 0;
-            var goneSet = gone.Select(v => v.Path).ToHashSet(StringComparer.Ordinal);
-            _state.Suggestions.Update(s.Id, x =>
+            count += gone.Count;
+            bytes += gone.Sum(v => v.SizeBytes);
+            s.Versions.RemoveAll(gone.Contains);
+            s.DeletePaths.RemoveAll(p => gone.Any(v => v.Path == p));
+            var history = gone.Count > 0 && old?.Note?.Contains(SuggestionStore.AutoDeletedMark + " Automaticky smazáno", StringComparison.Ordinal) == true
+                ? "; dřív: " + old.Note
+                : string.Empty;
+            s.Note = SuggestionStore.AutoDeletedMark + " Automaticky "
+                + (gone.Count > 0 ? "smazáno " : "nesmazáno ") + DateTime.Now.ToString("d. M. yyyy H:mm", CultureInfo.InvariantCulture) + ": "
+                + string.Join(", ", gone.Select(v => $"{v.Quality} {Path.GetFileName(v.Path)} ({Dedup.FormatSize(v.SizeBytes)})").Concat(failed))
+                + $"; zůstává {s.Versions[0].Quality} {Path.GetFileName(s.Versions[0].Path)}" + history;
+            if (s.Versions.Count == 1)
             {
-                x.Versions = x.Versions.Where(v => !goneSet.Contains(v.Path)).ToList();
-                x.DeletePaths = x.DeletePaths.Where(p => !goneSet.Contains(p)).ToList();
-                x.Note = "🧹 Automaticky smazáno " + DateTime.Now.ToString("d. M. H:mm", CultureInfo.InvariantCulture) + ": "
-                    + string.Join(", ", gone.Select(v => $"{v.Quality} {Path.GetFileName(v.Path)} ({Dedup.FormatSize(v.SizeBytes)})"))
-                    + $"; zůstává {x.Versions[0].Quality} {Path.GetFileName(x.Versions[0].Path)}"
-                    + (failed.Count > 0 ? "; nesmazáno: " + string.Join(", ", failed) : string.Empty);
-                if (x.Versions.Count <= 1)
-                {
-                    x.Status = "done";
-                    x.DecidedUtc = DateTime.UtcNow;
-                }
-            });
+                s.Status = "done";
+                s.DecidedUtc = DateTime.UtcNow;
+            }
         }
 
-        if (any)
+        if (count == 0)
         {
-            try
-            {
-                _library.QueueLibraryScan();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("Fastshare: sken knihovny se nepodařilo spustit: {Msg}", ex.Message);
-            }
+            return string.Empty;
         }
+
+        try
+        {
+            _library.QueueLibraryScan();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Fastshare: sken knihovny se nepodařilo spustit: {Msg}", ex.Message);
+        }
+
+        return $"; 🧹 automaticky smazáno: {count} {(count < 5 ? "horší verze" : "horších verzí")} ({Dedup.FormatSize(bytes)})";
     }
 
     private static SuggestedFile ToSuggested(RankedFile r) => new()

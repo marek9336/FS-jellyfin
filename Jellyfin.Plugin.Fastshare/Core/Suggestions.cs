@@ -304,7 +304,9 @@ public sealed class SuggestionStore
                     }
                     else if (Reopens(old, s))
                     {
-                        s.Note = "Znovu: přibyl soubor, který k dílu nesedí";
+                        // Poznámku už může mít od 🧹; co smazal dřív, ať zůstane dohledatelné
+                        s.Note ??= (s.Versions.Any(v => v.Suspect != null) ? "Znovu: přibyl soubor, který k dílu nesedí" : "Znovu: k filmu přibyla další verze")
+                            + (old.Note?.Contains(AutoDeletedMark, StringComparison.Ordinal) == true ? " (dřív: " + old.Note + ")" : string.Empty);
                         _state.Items[_state.Items.IndexOf(old)] = s;
                     }
                 }
@@ -323,12 +325,39 @@ public sealed class SuggestionStore
     /// <summary>
     /// Vyřízený návrh dílu / duplicity se vrátí, když v něm přibyl soubor, který k položce nesedí (Jellyfin ho čísluje jinak
     /// než jeho název) — po „Zařadit jako" do špatné složky (Bořiči mýtů) se jinak nová chyba nikdy neukázala.
+    /// Vrátí se i duplicita filmu vyřízená smazáním (ručně nebo 🧹), když k té jediné zbylé verzi přibude další — jinak by se nová
+    /// duplicita nikdy neukázala (Argo, Bohemian Rhapsody). Co sis nechal ve víc verzích nebo z návrhu vyřadil, zůstává vyřízené.
     /// Odmítnutý návrh zůstává odmítnutý.
     /// </summary>
-    public static bool Reopens(Suggestion old, Suggestion found) =>
-        old.Status == "done"
-        && found.Kind is "episode" or "duplicate"
-        && found.Versions.Any(v => v.Suspect != null && old.Versions.All(o => o.Path != v.Path));
+    public static bool Reopens(Suggestion old, Suggestion found)
+    {
+        if (old.Status != "done" || found.Kind is not ("episode" or "duplicate"))
+        {
+            return false;
+        }
+
+        var added = found.Versions.Where(v => old.Versions.All(o => o.Path != v.Path)).ToList();
+        return added.Any(v => v.Suspect != null)
+            || (found.Kind == "duplicate" && found.Versions.Count > 1 && added.Count > 0 && ResolvedByDelete(old));
+    }
+
+    /// <summary>Vyřízeno smazáním ostatních verzí — pozná se podle poznámky, kterou k tomu plugin zapisuje.</summary>
+    private static bool ResolvedByDelete(Suggestion s) =>
+        s.Versions.Count == 1 && s.Note != null
+        && (s.Note.StartsWith("Smazáno", StringComparison.Ordinal) || s.Note.Contains(AutoDeletedMark, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Smí 🧹 na nalezenou duplicitu sáhnout? Na novou ano; na rozhodnutou ne, leda se po smazání znovu otevřela.
+    /// Kde jsi soubor vyřadil nebo oddělil jako jiný film, tam nikdy — Jellyfin ho může mít pod stejným filmem dál.
+    /// </summary>
+    public static bool AllowsAutoDelete(Suggestion? old, Suggestion found) =>
+        old == null
+        || (old.Status == "new" && old.Note?.StartsWith("Vyřazeno", StringComparison.Ordinal) != true
+            && old.Note?.StartsWith("Odděleno", StringComparison.Ordinal) != true)
+        || Reopens(old, found);
+
+    /// <summary>Značka v poznámce u duplicity, kde plugin horší verzi smazal sám.</summary>
+    public const string AutoDeletedMark = "🧹";
 
     /// <summary>
     /// Průběžné uložení jednoho návrhu během kontroly (ať se nalezené lepší verze neztratí, když
