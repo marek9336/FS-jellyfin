@@ -239,6 +239,54 @@ public static class LibraryFiles
         bestFirst.Skip(1).Where(v => v.Suspect == null && v.LengthNote == null).Select(v => v.Path).ToList();
 
     /// <summary>
+    /// Strop kvality pro automatické mazání horších verzí (Nastavení „Horší verze duplicit mazat automaticky"):
+    /// "off" = nikdy, "SD" / "720p" / "1080p" = do té kvality včetně, "all" = vždy. Nevyplněno = SD, nebo „vždy",
+    /// když bylo zapnuté staré „…a automaticky nahradit" (AutoReplaceSmaller, do 0.22).
+    /// </summary>
+    public static int AutoDeleteMaxLevel(string? mode, bool legacyReplaceAll) => mode switch
+    {
+        "off" => 0,
+        "all" => int.MaxValue,
+        null or "" => legacyReplaceAll ? int.MaxValue : Level("SD"),
+        _ => Level(mode),
+    };
+
+    /// <summary>
+    /// Které verze filmu smazat bez ptaní: horší verze, které by šly smazat i ručně (ne podezřelé, stejná délka),
+    /// se známou kvalitou do stropu `maxLevel` a horší než nejlepší verze (u „vždy" i stejná), a jen když se tím
+    /// neztratí žádný jazyk — zvuk mazané verze musí mít i nejlepší, titulky musí mít nejlepší ve zvuku nebo titulcích.
+    /// Nejlepší verze musí mít známou kvalitu a sedět k filmu. Neznámá kvalita (DVD složka, nezjištěné rozlišení) nikdy.
+    /// </summary>
+    public static List<string> AutoDelete(List<LibraryVersion> bestFirst, int maxLevel)
+    {
+        if (maxLevel <= 0 || bestFirst.Count < 2)
+        {
+            return new();
+        }
+
+        var best = bestFirst[0];
+        var bestLevel = Level(best.Quality);
+        if (bestLevel == 0 || best.Suspect != null)
+        {
+            return new();
+        }
+
+        var preselected = DefaultDelete(bestFirst).ToHashSet(StringComparer.Ordinal);
+        var bestLangs = best.AudioLangs.Concat(best.SubLangs).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return bestFirst.Skip(1)
+            .Where(v => preselected.Contains(v.Path))
+            .Where(v =>
+            {
+                var l = Level(v.Quality);
+                return l > 0 && l <= maxLevel && (l < bestLevel || (maxLevel == int.MaxValue && l == bestLevel));
+            })
+            .Where(v => v.AudioLangs.All(a => best.AudioLangs.Contains(a, StringComparer.OrdinalIgnoreCase))
+                && v.SubLangs.All(bestLangs.Contains))
+            .Select(v => v.Path)
+            .ToList();
+    }
+
+    /// <summary>
     /// Přesune video (a jeho doprovodné soubory se stejným základem názvu) do `destDir` pod názvem
     /// `newBaseName` (bez přípony; null = původní). Obojí musí ležet v knihovnách. Vrací novou cestu.
     /// </summary>

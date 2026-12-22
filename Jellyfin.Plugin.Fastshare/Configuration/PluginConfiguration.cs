@@ -71,8 +71,14 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Lepší nebo stejnou verzi, která je MENŠÍ než dnešní soubor, zařadit ke stažení sama (bez kliknutí).</summary>
     public bool AutoDownloadSmaller { get; set; }
 
-    /// <summary>…a po úspěšném stažení starou verzi smazat (nahradit).</summary>
+    /// <summary>Do 0.22: …a po úspěšném stažení starou verzi smazat. Nahrazeno AutoDeleteUpTo (true = „vždy", když to není vyplněné).</summary>
     public bool AutoReplaceSmaller { get; set; }
+
+    /// <summary>
+    /// Horší verze duplicit mazat automaticky do kvality: "off" / "SD" / "720p" / "1080p" / "all"; prázdné = SD.
+    /// Lepší kvalita ručně v Duplicitách (Marek 22. 12. 2026: malé SD hned, HD a výš jen ručně, pokud nezvolím jinak).
+    /// </summary>
+    public string? AutoDeleteUpTo { get; set; }
 
     /// <summary>Maximální datový tok v Mbit/s (0 = bez limitu) — pro sledování na dálku.</summary>
     public int MaxBitrateMbps { get; set; }

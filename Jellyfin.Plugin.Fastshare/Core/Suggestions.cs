@@ -299,6 +299,7 @@ public sealed class SuggestionStore
                     {
                         s.CreatedUtc = old.CreatedUtc;
                         s.Candidate ??= old.Candidate; // kandidát z dřívějška, když se teď nehledalo
+                        s.Note ??= old.Note; // „🧹 Automaticky smazáno…" ať zůstane vidět
                         _state.Items[_state.Items.IndexOf(old)] = s;
                     }
                     else if (Reopens(old, s))

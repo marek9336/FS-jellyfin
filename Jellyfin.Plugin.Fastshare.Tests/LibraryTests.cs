@@ -192,6 +192,45 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(["b"], LibraryFiles.DefaultDelete(list));
     }
 
+    // Marek 22. 12. 2026: SD duplicity mazat hned, HD a výš jen ručně (pokud to nezvolí jinak)
+    [Fact]
+    public void AutoDeleteOnlyWorseUpToLimit()
+    {
+        LibraryVersion V(string p, string? q, int dur = 7000, string[]? audio = null, string[]? subs = null) => new()
+        {
+            Path = p, Quality = q, DurationSec = dur, AudioLangs = [.. audio ?? ["CZ"]], SubLangs = [.. subs ?? []],
+        };
+        var sd = LibraryFiles.AutoDeleteMaxLevel("SD", false);
+        Assert.Equal(sd, LibraryFiles.AutoDeleteMaxLevel(null, false));
+        Assert.Equal(int.MaxValue, LibraryFiles.AutoDeleteMaxLevel(null, true));
+        Assert.Equal(0, LibraryFiles.AutoDeleteMaxLevel("off", true));
+
+        var group = LibraryFiles.BestFirst([V("sd", "SD"), V("fhd", "1080p"), V("hd", "720p"), V("fhd2", "1080p", 7100)]);
+        LibraryFiles.MarkLengths(group);
+        Assert.Equal(["sd"], LibraryFiles.AutoDelete(group, sd));
+        Assert.Equal(["hd", "sd"], LibraryFiles.AutoDelete(group, LibraryFiles.AutoDeleteMaxLevel("720p", false)).Order());
+        Assert.Equal(["hd", "sd"], LibraryFiles.AutoDelete(group, LibraryFiles.AutoDeleteMaxLevel("1080p", false)).Order()); // stejná 1080p ne
+        Assert.Equal(3, LibraryFiles.AutoDelete(group, int.MaxValue).Count);                                                 // „vždy" i stejnou
+        Assert.Empty(LibraryFiles.AutoDelete(group, 0));
+
+        // Neztratit jazyk: SD s CZ dabingem vedle 1080p jen anglicky zůstává; CZ titulky stačí v lepší ve zvuku
+        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("sd", "SD"), V("fhd", "1080p", audio: ["EN"])]), sd));
+        Assert.Equal(["sd"], LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("sd", "SD", audio: ["EN"], subs: ["CZ"]), V("fhd", "1080p", audio: ["CZ", "EN"])]), sd));
+
+        // Jiná délka, podezřelá verze, neznámá kvalita (DVD složka) — nikdy
+        var longer = LibraryFiles.BestFirst([V("sd", "SD", 9000), V("fhd", "1080p")]);
+        LibraryFiles.MarkLengths(longer);
+        Assert.Empty(LibraryFiles.AutoDelete(longer, int.MaxValue));
+        var suspect = V("sd", "SD");
+        suspect.Suspect = "jiný film";
+        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([suspect, V("fhd", "1080p")]), int.MaxValue));
+        var bestSuspect = V("fhd", "1080p");
+        bestSuspect.Suspect = "jiný film";
+        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("sd", "SD"), bestSuspect]), int.MaxValue));
+        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("dvd", null), V("fhd", "1080p")]), int.MaxValue));
+        Assert.Empty(LibraryFiles.AutoDelete(LibraryFiles.BestFirst([V("sd", "SD"), V("dvd", null)]), int.MaxValue));
+    }
+
     [Fact]
     public void MoveEpisodeFromMoviesWithSubtitles()
     {

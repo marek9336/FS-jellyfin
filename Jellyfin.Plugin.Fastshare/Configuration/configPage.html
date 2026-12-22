@@ -326,8 +326,14 @@
                         <label class="checkboxContainer" style="margin:0; align-self:center;"><input is="emby-checkbox" type="checkbox" id="cfgSearchSmallerVersions" /><span>Hledat úspornější verze (stejná kvalita, menší soubor)</span></label>
                         <div class="inputContainer"><input is="emby-input" type="number" id="cfgSmallerMinSavingsPercent" label="…o kolik menší aspoň (%)" min="5" max="90" /></div>
                         <label class="checkboxContainer" style="margin:0; align-self:center;"><input is="emby-checkbox" type="checkbox" id="cfgAutoDownloadSmaller" /><span>Lepší / úspornější verze s menší velikostí stahovat automaticky</span></label>
-                        <label class="checkboxContainer" style="margin:0; align-self:center;"><input is="emby-checkbox" type="checkbox" id="cfgAutoReplaceSmaller" /><span>…a automaticky nahradit (starou smazat po stažení)</span></label>
+                        <div class="selectContainer"><select is="emby-select" id="cfgAutoDeleteUpTo" label="Horší verze duplicit mazat automaticky">
+                            <option value="off">nikdy — vše ručně v Duplicitách</option><option value="SD">jen SD (480p a nižší)</option>
+                            <option value="720p">do 720p</option><option value="1080p">do 1080p (Full HD)</option><option value="all">vždy (i stejná kvalita)</option></select></div>
                     </div>
+                    <div class="fieldDescription">🧹 Když je film v knihovně víckrát, horší verze do zvolené kvality se smaže sama při kontrole knihovny a nahrazená stará
+                        verze i po automatickém stažení úspornější. Smaže se jen verze horší než ta, co zůstává, se stejnou délkou (±5 min), sedící k filmu a bez ztráty jazyka
+                        (dabing i titulky musí mít i lepší verze). Neznámá kvalita (DVD složka) a vše ostatní zůstane v Duplicitách k ručnímu smazání.
+                        Co se smazalo, je u návrhu ve ✔ Vyřízených a v logu Jellyfinu („🧹“).</div>
                     <div class="fieldDescription">Úspornější verze = stejná třída kvality (SD / 720p / 1080p / 4K — přesné rozlišení nesedí vždy, 1920×800 je pořád
                         Full HD), stejná délka (±5 min), preferovaný jazyk, aspoň minimální velikost z „Preferovat menší soubor“ a úspora aspoň zadaná procenta.
                         Kvalitu obrazu z velikosti poznat nejde (HEVC bývá při polovině velikosti stejně dobré, ale příliš malý soubor je podezřelý), proto minimální velikost.
@@ -2263,12 +2269,12 @@
         el('fsMusFind').addEventListener('input', function () { musLimit = 40; renderMusic(); });
 
         // ── Nastavení ────────────────────────────────────────────
-        var cfgText = ['FastshareUsername', 'CatalogJellyfinUrl', 'FastsharePassword', 'MoviesPath', 'SeriesPath', 'WindowExtraRanges', 'SearchHours', 'SuggestTargetQuality',
+        var cfgText = ['FastshareUsername', 'CatalogJellyfinUrl', 'FastsharePassword', 'MoviesPath', 'SeriesPath', 'WindowExtraRanges', 'SearchHours', 'SuggestTargetQuality', 'AutoDeleteUpTo',
             'PreferredLang1', 'PreferredLang2', 'PreferredLang3', 'CodecPreference', 'UnknownLangAs', 'MaxQuality', 'HdrMode', 'DvMode'];
         var cfgNum = ['MinFreeSpaceGb', 'MaxParallelDownloads', 'SpeedLimitMbps', 'PauseBetweenSeconds', 'DailyCapGb', 'RetryAttempts',
             'DuplicateSizeTolerancePercent', 'WindowFromHour', 'WindowToHour', 'MaxMovieSizeGb', 'MaxEpisodeSizeGb', 'MaxBitrateMbps', 'MinMovieSizeMb', 'MinEpisodeSizeMb', 'SmallerMinSavingsPercent',
             'WatchDefaultIntervalDays', 'WatchSearchPages', 'SuggestIntervalDays', 'SuggestRecheckDays', 'AutoSearchesPerHour', 'MusicMinBitrateKbps'];
-        var cfgBool = ['ShowAdult', 'TriggerLibraryScan', 'CatalogEnabled', 'UseWeeklyWindow', 'StopAtWindowEnd', 'PreferSubsWhenForeign', 'SkipWithoutPreferredLang', 'PreferSmallerFiles', 'SearchSmallerVersions', 'AutoDownloadSmaller', 'AutoReplaceSmaller'];
+        var cfgBool = ['ShowAdult', 'TriggerLibraryScan', 'CatalogEnabled', 'UseWeeklyWindow', 'StopAtWindowEnd', 'PreferSubsWhenForeign', 'SkipWithoutPreferredLang', 'PreferSmallerFiles', 'SearchSmallerVersions', 'AutoDownloadSmaller'];
 
         function renderWeek(spec) {
             var days = {};
@@ -2310,6 +2316,8 @@
                     if (input) input.value = config[f] != null ? config[f] : '';
                 });
                 cfgBool.forEach(function (f) { el('cfg' + f).checked = !!config[f]; });
+                // nevyplněné = SD; kdo měl zapnuté staré „…a automaticky nahradit", měl „vždy"
+                if (!config.AutoDeleteUpTo) el('cfgAutoDeleteUpTo').value = config.AutoReplaceSmaller ? 'all' : 'SD';
                 renderWeek(config.WeeklyWindow);
                 el('fsLoginWarning').classList.toggle('hide', !!(config.FastshareUsername && config.FastsharePassword));
             });
@@ -2323,6 +2331,7 @@
                     config[f] = isNaN(v) ? 0 : v;
                 });
                 cfgBool.forEach(function (f) { config[f] = el('cfg' + f).checked; });
+                config.AutoReplaceSmaller = false; // nahrazeno AutoDeleteUpTo
                 config.MaxParallelDownloads = Math.min(8, Math.max(1, config.MaxParallelDownloads || 1));
                 config.WeeklyWindow = weekSpec();
                 cfgCache = config;

@@ -24,6 +24,9 @@ public sealed class LibraryAdvisor : BackgroundService
 
     private readonly FsState _state;
     private readonly ILibraryManager _library;
+
+    /// <summary>Cesty, které 🧹 automaticky smazal (aby je konec téže kontroly nevrátil do Duplicit).</summary>
+    private readonly HashSet<string> _autoDeleted = new(StringComparer.Ordinal);
     private readonly IMediaSourceManager _mediaSources;
     private readonly ILogger<LibraryAdvisor> _logger;
     private readonly SemaphoreSlim _trigger = new(0, 1);
@@ -415,6 +418,7 @@ public sealed class LibraryAdvisor : BackgroundService
         // hledání lepších verzí poběží ještě dny
         _state.Suggestions.Merge(found, new[] { "identify", "duplicate", "episode", "missing", "misplaced", "tomovies" });
         ResolveQueued();
+        AutoDeleteDuplicates(cfg);
         if (localOnly)
         {
             var local = string.Create(
@@ -516,6 +520,15 @@ public sealed class LibraryAdvisor : BackgroundService
         {
             _prioritySeries.TryRemove(p, out _);
         }
+
+        // Co 🧹 na začátku smazal, už v knihovně není — nevracet to do Duplicit
+        foreach (var d in found.Where(f => f.Kind == "duplicate"))
+        {
+            d.Versions.RemoveAll(v => _autoDeleted.Contains(v.Path));
+            d.DeletePaths.RemoveAll(_autoDeleted.Contains);
+        }
+
+        found.RemoveAll(f => f.Kind == "duplicate" && f.Versions.Count <= 1);
 
         // Neúplné hledání (výpadek) nesmí smazat dřívější návrhy lepších verzí, na které se nedostalo
         _state.Suggestions.Merge(found, complete
@@ -1359,7 +1372,12 @@ public sealed class LibraryAdvisor : BackgroundService
             return;
         }
 
-        if (_state.Queue.Add(QueueItemFactory.FromSuggestion(s, cfg.AutoReplaceSmaller)) != AddOutcome.Added)
+        // Starou verzi po stažení smazat jen do stropu „Horší verze duplicit mazat automaticky" (výchozí SD) — jinak
+        // zůstane vedle a ukáže se v Duplicitách k ručnímu smazání
+        var max = LibraryFiles.AutoDeleteMaxLevel(cfg.AutoDeleteUpTo, cfg.AutoReplaceSmaller);
+        var replace = s.Versions.All(v => LibraryFiles.Level(v.Quality) is > 0 and var l && l <= max
+            && (l < LibraryFiles.Level(c.Quality) || max == int.MaxValue));
+        if (_state.Queue.Add(QueueItemFactory.FromSuggestion(s, replace)) != AddOutcome.Added)
         {
             return;
         }
@@ -1370,9 +1388,87 @@ public sealed class LibraryAdvisor : BackgroundService
             x.Status = "done";
             x.DecidedUtc = DateTime.UtcNow;
             x.Note = $"⚡ Automaticky zařazeno — menší soubor ({Dedup.FormatSize(cur.SizeBytes)} → {Dedup.FormatSize(c.SizeBytes)})"
-                + (cfg.AutoReplaceSmaller ? ", stará verze se po stažení smaže" : string.Empty);
+                + (replace ? ", stará verze se po stažení smaže" : string.Empty);
         });
         _logger.LogInformation("Fastshare: automaticky zařazeno {Title}: {File} ({Old} → {New})", s.Title, c.FileName, Dedup.FormatSize(cur.SizeBytes), Dedup.FormatSize(c.SizeBytes));
+    }
+
+    /// <summary>
+    /// 🧹 Duplicity filmů: horší verze do stropu z Nastavení (výchozí SD) smazat hned, bez ptaní. Jen nerozhodnuté
+    /// návrhy (co sis nechal schválně, zůstává); co se smaže, je zapsané v návrhu (Navržené › vyřízené) a v logu.
+    /// </summary>
+    private void AutoDeleteDuplicates(PluginConfiguration cfg)
+    {
+        var max = LibraryFiles.AutoDeleteMaxLevel(cfg.AutoDeleteUpTo, cfg.AutoReplaceSmaller);
+        if (max <= 0)
+        {
+            return;
+        }
+
+        var roots = LibraryRoots();
+        var any = false;
+        foreach (var s in _state.Suggestions.GetAll().Where(s => s.Kind == "duplicate" && s.Status == "new"))
+        {
+            var paths = LibraryFiles.AutoDelete(s.Versions, max);
+            if (paths.Count == 0 || !File.Exists(s.Versions[0].Path))
+            {
+                continue;
+            }
+
+            var gone = new List<LibraryVersion>();
+            var failed = new List<string>();
+            foreach (var v in s.Versions.Where(v => paths.Contains(v.Path, StringComparer.Ordinal)))
+            {
+                try
+                {
+                    if (LibraryFiles.DeleteVideo(v.Path, roots).Count > 0)
+                    {
+                        gone.Add(v);
+                        _autoDeleted.Add(v.Path);
+                        _logger.LogInformation("Fastshare: 🧹 duplicita {Title} — automaticky smazána horší verze {Quality} {Path} (zůstává {Best} {BestPath})", s.Title, v.Quality, v.Path, s.Versions[0].Quality, s.Versions[0].Path);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(Path.GetFileName(v.Path) + ": " + ex.Message);
+                    _logger.LogWarning("Fastshare: 🧹 {Path} se nepodařilo smazat: {Msg}", v.Path, ex.Message);
+                }
+            }
+
+            if (gone.Count == 0 && failed.Count == 0)
+            {
+                continue;
+            }
+
+            any |= gone.Count > 0;
+            var goneSet = gone.Select(v => v.Path).ToHashSet(StringComparer.Ordinal);
+            _state.Suggestions.Update(s.Id, x =>
+            {
+                x.Versions = x.Versions.Where(v => !goneSet.Contains(v.Path)).ToList();
+                x.DeletePaths = x.DeletePaths.Where(p => !goneSet.Contains(p)).ToList();
+                x.Note = "🧹 Automaticky smazáno " + DateTime.Now.ToString("d. M. H:mm", CultureInfo.InvariantCulture) + ": "
+                    + string.Join(", ", gone.Select(v => $"{v.Quality} {Path.GetFileName(v.Path)} ({Dedup.FormatSize(v.SizeBytes)})"))
+                    + $"; zůstává {x.Versions[0].Quality} {Path.GetFileName(x.Versions[0].Path)}"
+                    + (failed.Count > 0 ? "; nesmazáno: " + string.Join(", ", failed) : string.Empty);
+                if (x.Versions.Count <= 1)
+                {
+                    x.Status = "done";
+                    x.DecidedUtc = DateTime.UtcNow;
+                }
+            });
+        }
+
+        if (any)
+        {
+            try
+            {
+                _library.QueueLibraryScan();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Fastshare: sken knihovny se nepodařilo spustit: {Msg}", ex.Message);
+            }
+        }
     }
 
     private static SuggestedFile ToSuggested(RankedFile r) => new()
