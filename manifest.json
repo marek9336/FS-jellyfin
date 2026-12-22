@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "0.23.0.0",
+        "changelog": "Viz https://github.com/marek9336/FS-jellyfin/releases/tag/v0.23.0",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/marek9336/FS-jellyfin/releases/download/v0.23.0/fastshare_0.23.0.0.zip",
+        "checksum": "136d9a234c2125c7df573857e282dd0c",
+        "timestamp": "2026-12-22T13:50:34Z"
+      },
+      {
         "version": "0.21.1.0",
         "changelog": "Viz https://github.com/marek9336/FS-jellyfin/releases/tag/v0.21.1",
         "targetAbi": "12.0.0.0",
